@@ -1,0 +1,14 @@
+# 默认使用 mTLS 直连。改用签名 HTTPS 时，用下面两行替换 mTLS 的传输方式和地址，保留客户端证书与私钥。
+# PEM_COLLECTOR_TRANSPORT = "https"
+# PEM_COLLECTOR_URL = "https://manager.example.com"
+PEM_COLLECTOR_TRANSPORT = "mtls"
+PEM_COLLECTOR_URL = "https://manager.example.com:8790"
+PEM_COLLECTOR_SITE = "default"
+PEM_COLLECTOR_CA = "/etc/pem-collector/ca.pem"
+PEM_COLLECTOR_CERT = "/etc/pem-collector/client.pem"
+PEM_COLLECTOR_KEY = "/etc/pem-collector/client.key"
+PEM_POSTE_DATA = "/srv/poste/data"
+# 默认从管理后台读取上报设置。仅在需要锁定某项时取消对应行的注释。
+# PEM_COLLECTOR_INTERVAL = 10
+# PEM_COLLECTOR_PREVIEW = false
+# PEM_COLLECTOR_DETAILS = true

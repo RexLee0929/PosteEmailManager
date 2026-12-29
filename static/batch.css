@@ -1,0 +1,75 @@
+#batchTools{display:flex;align-items:center;gap:.45rem .85rem;flex-wrap:wrap;margin-top:1rem;font-size:.88rem}
+#batchTools>.check{display:none}
+#batchTools .primary{margin-inline-start:auto}
+#batchTools button:disabled,.batch-panel button:disabled{cursor:default}
+#batchAll,.mail-list td.batch-check{width:2.7rem;padding-inline:0;text-align:center}
+#batchAll .check,.batch-check .check{justify-content:center;min-width:2.5rem}
+.mail-list tr:has(.batch-check input:checked){background:var(--paper)}
+.mail-list .batch-effect{overflow-wrap:anywhere;font-size:.84rem;color:var(--muted)}
+.mail-list .batch-effect button.link{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;overflow-wrap:anywhere;text-align:left;font-weight:500;font-size:inherit;line-height:1.5;min-height:0;padding:0;max-width:100%}
+.batch-panel{width:min(44rem,94vw);height:min(44rem,90dvh);overflow-wrap:anywhere}
+.batch-panel button{white-space:normal;max-width:100%}
+.batch-panel .between{gap:.6rem}
+.batch-panel .batch-targets,.batch-panel .batch-options,.batch-panel .batch-results{max-height:28dvh;overflow:auto;background:var(--paper);border-radius:.75rem;padding:.55rem 1rem;margin-block:.7rem}
+.batch-panel .batch-targets,.batch-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;unicode-bidi:plaintext}
+.batch-panel .batch-results:empty,.batch-panel section:empty{display:none}
+.batch-panel section{margin-top:1rem;padding-top:.7rem;border-top:1px solid var(--line)}
+.batch-panel .batch-success{color:var(--green)}
+.batch-panel section .check{color:var(--red);margin-block:.75rem}
+.batch-panel section button.danger{background:var(--red);color:white;border-color:var(--red)}
+.mailbox{container-type:inline-size}
+.mail-list:has(#batchAll){overflow-x:auto}
+@container (width >= 54rem){
+  .mail-list table:has(#batchAll) :is(th,td){padding-inline:.4rem;overflow-wrap:anywhere}
+  .mail-list table:has(#batchAll) th:nth-child(2){width:17%}
+  .mail-list table:has(#batchAll) th:nth-child(3){width:9%}
+  .mail-list table:has(#batchAll) th:nth-child(4){width:7.7rem}
+  .mail-list table:has(#batchAll) th:nth-child(5){width:6.7rem}
+  .mail-list table:has(#batchAll) th:nth-child(7){width:6.6rem}
+  .mail-list table:has(#batchAll) th:nth-child(8){width:6.6rem}
+  .mail-list table:has(#batchAll) th:last-child{width:11.8rem}
+  .mail-list table:has(#batchAll) td{font-size:.86rem}
+  .mail-list .address{font-size:.87rem}
+}
+@media(75rem <= width < 92rem){.workspace:has(.mailbox){padding-inline:1.4rem}}
+@container (54rem <= width < 68rem){
+  .mail-list table:has(#batchAll) th:nth-child(8){width:5.6rem}
+  .mail-list table:has(#batchAll) th:last-child{width:7rem}
+  .mail-list table:has(#batchAll) th:nth-child(4){width:6.9rem}
+  .mail-list table:has(#batchAll) th:nth-child(7){width:5.7rem}
+  .mail-list td:last-child .row button{width:100%;white-space:normal;line-height:1.25}
+}
+@container (36rem <= width < 54rem){
+  .mail-list tbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+  .mail-list tr:has(.batch-check){align-content:start;grid-template-rows:auto auto auto 1fr auto auto}
+}
+@container (width < 54rem){
+  #batchTools>.check{display:flex}
+  .mail-list table{display:block}
+  .mail-list thead{display:none}
+  .mail-list tr:has(.batch-check){display:grid;align-items:center;padding:1rem 0;border-top:1px solid var(--line)}
+  .mail-list tr:has(.batch-check) td{display:block;min-width:0;padding:0;border:0}
+  .mail-list tr:has(.batch-check) td:nth-child(3){font-size:.85rem;color:var(--muted)}
+  .mail-list tr:has(.batch-check) td:nth-child(2){padding-top:.3rem}
+  .mail-list tr:has(.batch-check) td:nth-child(2) .address{font-size:.92rem}
+  .mail-list tr:has(.batch-check) td:last-child .row button{flex:auto;min-height:2.8rem}
+  .mail-list tr:has(.batch-check){grid-template-columns:minmax(0,1fr) auto;gap:.35rem .5rem}
+  .mail-list tr:has(.batch-check) td{grid-column:1/-1;grid-row:auto;overflow-wrap:anywhere}
+  .mail-list tr:has(.batch-check) .batch-check{grid-column:2;grid-row:1;justify-self:end}
+  .mail-list tr:has(.batch-check) td:nth-child(2){grid-column:1;grid-row:1}
+  .mail-list tr:has(.batch-check) td:nth-child(4):before{content:none}
+  .mail-list tr:has(.batch-check) td:nth-child(4){grid-column:1;grid-row:3}
+  .mail-list tr:has(.batch-check) td:nth-child(5){grid-column:2;grid-row:3}
+  .mail-list tr:has(.batch-check) td:nth-child(7){grid-column:1;grid-row:5}
+  .mail-list tr:has(.batch-check) td:nth-child(8){grid-column:2;grid-row:5;font-size:.83rem;color:var(--muted)}
+  .mail-list .batch-effect{padding-block:.3rem}
+}
+.reset-panel .reset-list{max-height:47dvh;overflow:auto;overscroll-behavior:contain}
+.reset-panel article{border-bottom:1px solid var(--line);padding:.75rem 0}
+.reset-panel article strong,.reset-panel code{display:block;overflow-wrap:anywhere;min-width:0}
+.reset-panel code{flex:1 1 13rem;background:var(--paper);padding:.55rem;border-radius:.6rem;user-select:all;font-size:1rem}
+.reset-panel .row{margin-top:.45rem}
+.reset-panel .hint{margin-block:.75rem}
+.reset-panel button,#batchTools button.danger{min-height:2.75rem;white-space:normal}
+.reset-panel .reset-tools button{flex:auto}
+@media(max-width:32rem){#batchTools .primary,#batchTools .danger{width:100%}.batch-panel{padding:1rem}.batch-panel button.primary,.batch-panel button.danger{width:100%}}

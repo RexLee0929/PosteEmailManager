@@ -1,0 +1,33 @@
+[Unit]
+Description=PosteEmailManager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=posteemailmanager
+Group=posteemailmanager
+WorkingDirectory=/opt/PosteEmailManager
+ExecStart=/opt/PosteEmailManager/venv/bin/python -B /opt/PosteEmailManager/app.py
+StateDirectory=posteemailmanager
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/posteemailmanager
+UMask=0077
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

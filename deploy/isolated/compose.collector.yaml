@@ -1,0 +1,30 @@
+services:
+  manager:
+    networks:
+      pem:
+        aliases: [collector.pem.internal]
+    environment:
+      PEM_COLLECTOR_BIND: "0.0.0.0"
+      PEM_COLLECTOR_PORT: "8790"
+      PEM_COLLECTOR_CA: /etc/pem-collector/ca.pem
+      PEM_COLLECTOR_CERT: /etc/pem-collector/server.pem
+      PEM_COLLECTOR_KEY: /etc/pem-collector/server.key
+    volumes:
+      - ./collector-tls/server:/etc/pem-collector:ro
+  collector:
+    image: ${PEM_IMAGE:-rexlee929/posteemailmanager:latest}
+    command: ["collector"]
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [pem]
+    depends_on: [manager]
+    environment:
+      PEM_COLLECTOR_URL: "https://collector.pem.internal:8790"
+      PEM_COLLECTOR_SITE: "default"
+    volumes:
+      - ./collector-tls/default:/etc/pem-collector:ro
+      # 启动采集器前核实宿主机目录已挂载，避免误建空目录。
+      - "${POSTE_DATA_DIR:?Set POSTE_DATA_DIR to the absolute path of the Poste data directory}:/data:ro"

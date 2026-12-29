@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="32" height="32" role="img" aria-labelledby="title">
+  <title id="title">PosteEmailManager · 飞燕</title>
+  <defs>
+    <linearGradient id="clay" x1="0" y1="1" x2=".85" y2="0">
+      <stop stop-color="#d53f36"/>
+      <stop offset="1" stop-color="#ff8151"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#clay)"/>
+  <path fill="#fffaee" d="M112 17 96 48 116 57 88 65C80 82 64 93 40 95L16 112 26 84 45 75 48 62 60 56Z"/>
+  <path fill="#bd3530" d="M26 84 44 74 49 66 57 60 77 46.91 54 81Z"/>
+  <path fill="#f18a55" d="M10 40 52 53 58 60 58 64 44 74Z"/>
+  <path fill="#ffd3a8" d="M10 40 52 48 112 17 58 64Z"/>
+  <circle cx="84" cy="52" r="5.5" fill="#86242a"/>
+</svg>

@@ -1,0 +1,24 @@
+#collectorConfig>details{border:1px solid var(--line);border-radius:.8rem;padding:.85rem 1rem}
+#collectorConfig details[open]{gap:0}
+#collectorConfig summary{line-height:1.5}
+#collectorConfig details[open]>h3{border-top:1px solid var(--line);padding-top:.8rem;color:var(--green);font-size:.95rem}
+#collectorConfig .fields{display:grid;align-items:start}
+#collectorConfig .fields>label{min-width:0}
+#collectorConfig #collectorRoute{white-space:pre-line;background:var(--paper);border-radius:.6rem;font-size:.86rem;line-height:1.65;padding:.65rem .8rem}
+#collectorInvalid{color:var(--red);line-height:1.5;border:1px solid currentColor;border-radius:.65rem;padding:.65rem .8rem}
+#collectorInvalid ul{display:flex;flex-wrap:wrap;gap:.4rem;list-style:none;margin:.5rem 0 0;padding:0}
+#collectorInvalid li{min-width:0;max-width:100%}
+#collectorInvalid button{color:inherit;justify-content:flex-start;text-align:start;overflow-wrap:anywhere}
+#collectorConfig .collector-field-error{color:var(--red);line-height:1.5;overflow-wrap:anywhere}
+#collectorConfig [aria-invalid=true],#collectorConfig .collector-has-error{border-color:var(--red)}
+#collectorConfig .collector-has-error>summary{color:var(--red)}
+#collectorConfig button.choice span{white-space:normal;overflow-wrap:anywhere}
+#collectorConfig .config-block strong{flex:1 1 10rem}
+#collectorConfig .config-block pre{max-height:48dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-width:32rem){
+  #collectorConfig>details{padding:.75rem}
+  #collectorInvalid ul{display:grid;grid-template-columns:minmax(0,1fr)}
+  #collectorInvalid button{width:100%}
+  #collectorConfig .config-block strong{flex-basis:100%}
+  #collectorConfig .config-block button{flex:1}
+}

@@ -1,0 +1,38 @@
+name: pem-isolated
+services:
+  manager:
+    image: ${PEM_IMAGE:-rexlee929/posteemailmanager:latest}
+    restart: unless-stopped
+    user: "10001:10001"
+    environment:
+      PEM_ORIGIN: "https://pem-test.example.com"
+      PEM_BIND: "0.0.0.0"
+      PEM_PORT: "8787"
+      PEM_DATA: /var/lib/posteemailmanager
+      PEM_ACCESS_FILE: /etc/pem/access.json
+    ports:
+      - "127.0.0.1:18787:8787"
+    volumes:
+      - manager-data:/var/lib/posteemailmanager
+      - ./policy:/etc/pem:ro
+    networks: [pem]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  manager-data:
+networks:
+  pem:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.246.0/28
+          gateway: 172.30.246.1

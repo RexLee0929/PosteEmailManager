@@ -1,0 +1,66 @@
+services:
+  manager:
+    build: .
+    image: ${PEM_IMAGE:-posteemailmanager:local}
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    environment:
+      PEM_AUDIT_DAYS:
+      PEM_BIND: "0.0.0.0"
+      PEM_PORT: "8787"
+      PEM_DATA: /var/lib/posteemailmanager
+      PEM_ORIGIN:
+      PEM_SYSTEM_PROXY:
+      PEM_DATABASE:
+      PEM_DATABASE_TYPE:
+      PEM_MYSQL_URL:
+      MYSQL_DATABASE:
+      PEM_WEBMAIL_ENABLED:
+      PEM_COLLECTOR_ENABLED:
+      PEM_COLLECTOR_HTTPS_HOST:
+      PEM_COLLECTOR_HTTPS_BIND:
+      PEM_COLLECTOR_HTTPS_PORT:
+      PEM_COLLECTOR_BIND:
+      PEM_COLLECTOR_PORT:
+      PEM_COLLECTOR_CA:
+      PEM_COLLECTOR_CERT:
+      PEM_COLLECTOR_KEY:
+      PEM_REDIS_ENABLED:
+      PEM_PASSKEY_ONLY:
+      PEM_ACCESS_FILE:
+      PEM_MAIL_HOST:
+      PEM_IMAP_HOST:
+      PEM_SMTP_HOST:
+      PEM_IMAP_SECURITY:
+      PEM_SMTP_SECURITY:
+      PEM_IMAP_PORT:
+      PEM_SMTP_PORT:
+      PEM_REDIS_URL:
+      PEM_SETUP_SERVER:
+      PEM_DOCTOR_DOMAINS:
+      PEM_DOCTOR_HOSTS:
+      PEM_POSTE_DATA:
+      PEM_POSTE_SSH:
+      PEM_CA:
+      PEM_LOCAL_TEST:
+    ports:
+      - "127.0.0.1:${PEM_HOST_PORT:-8787}:8787"
+      # - "127.0.0.1:8790:8790"  # 同机 mTLS，采集器使用宿主机网络
+      # - "127.0.0.1:8791:8791"  # 签名 HTTPS，配合 deploy/guide/same-https/Caddyfile，管理后台设 PEM_HOST_PORT=8007
+    volumes:
+      - manager-data:/var/lib/posteemailmanager
+      # - ./settings.toml:/opt/PosteEmailManager/settings.toml:ro
+      # - /mnt/poste-readonly:/mnt/poste-readonly:ro
+      # - /etc/posteemailmanager:/etc/posteemailmanager:ro
+      # - ./collector-tls/server:/etc/pem-collector:ro  # mTLS 仅挂载服务端文件，CA/CERT/KEY 参见采集器部署向导
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  manager-data:

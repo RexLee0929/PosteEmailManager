@@ -1,0 +1,8 @@
+manager.example.com {
+    handle {
+        reverse_proxy 127.0.0.1:8007 {
+            header_up Host manager.example.com
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}

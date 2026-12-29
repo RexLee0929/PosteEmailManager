@@ -1,0 +1,6 @@
+# 原生管理后台或默认 compose.yaml 使用 8787。签名 HTTPS 参照 guide/same-https/Caddyfile，按实际映射填写管理后台上游端口。
+manager.example.com {
+    reverse_proxy 127.0.0.1:8787 {
+        header_up X-Forwarded-For {remote_host}
+    }
+}

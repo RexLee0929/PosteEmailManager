@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>WebMail · PosteEmailManager</title>
+  <link rel="icon" href="/static/favicon.ico">
+  <link rel="stylesheet" href="/static/webmail.css">
+  <link rel="stylesheet" href="/static/mail_reader.css">
+  <link rel="stylesheet" href="/static/mail_settings.css">
+  <link rel="stylesheet" href="/static/mail_choices.css">
+  <script defer src="/release.js"></script>
+  <script defer src="/static/language.js"></script>
+  <script defer src="/static/sites.js"></script>
+  <script defer src="/static/mail_session.js"></script>
+  <script defer src="/static/mail_transport.js"></script>
+  <script defer src="/static/webmail.js"></script>
+  <script defer src="/static/mail_import.js"></script>
+  <script defer src="/static/mail_choices.js"></script>
+  <script defer src="/static/mail_reader.js"></script>
+  <script defer src="/static/mail_settings.js"></script>
+</head>
+<body data-1p-ignore="true">
+  <template id="wmSignIn">
+  <main id="wmLogin">
+    <form id="wmCredentials" method="post" autocomplete="off" data-1p-ignore="true">
+      <a class="wm-brand" target="_blank" rel="noopener noreferrer"></a>
+      <div><h1 data-zh="登录 WebMail">Sign in to WebMail</h1>
+      <small data-zh="请使用所选邮局中的邮箱登录。">Use a mailbox on the selected mail server.</small></div>
+      <label hidden><span data-zh="邮局">Mail server</span><select id="wmSite" autocomplete="off" data-1p-ignore="true"></select></label>
+      <label><span data-zh="邮箱地址">Email address</span><input id="wmEmail" name="email" type="email" autocomplete="username" placeholder="name@example.com" required data-1p-ignore="true"></label>
+      <label><span data-zh="密码">Password</span><input id="wmPassword" name="password" type="password" autocomplete="current-password" required data-1p-ignore="true"></label>
+      <p id="wmError" role="alert"></p>
+      <button id="wmSubmit" class="primary" data-zh="登录">Sign in</button>
+    </form>
+  </main>
+  </template>
+  <main id="wmApp" data-pane="list" data-1p-ignore hidden>
+    <aside id="wmRail">
+      <a class="wm-brand" target="_blank" rel="noopener noreferrer"></a>
+      <button id="wmCompose" class="primary"></button>
+      <nav id="wmFolders"></nav>
+      <div id="wmTools"><div id="wmOptions"></div></div>
+      <footer>
+        <div id="wmAccount"><strong id="wmAddress"></strong><button id="wmLogout"></button></div>
+      </footer>
+    </aside>
+    <section id="wmList" aria-labelledby="wmTitle">
+      <header><button class="wm-narrow" id="wmMenu"></button><h1 id="wmTitle"></h1><small id="wmTotal"></small><button class="wm-narrow" id="wmNew"></button></header>
+      <form id="wmSearch" role="search" autocomplete="off" data-1p-ignore><button id="wmFind" type="submit"></button><input id="wmQuery" type="search" maxlength="256" enterkeyhint="search" autocomplete="off" data-1p-ignore><select id="wmSearchField"></select></form>
+      <div id="wmBar">
+        <input type="checkbox" id="wmAll" data-1p-ignore><span id="wmCount"></span>
+        <div id="wmOrder"><button id="wmRefresh"></button><button id="wmImport"></button><select id="wmSort" data-1p-ignore></select><button id="wmDirection"></button></div>
+        <input id="wmFile" type="file" multiple accept=".eml,.zip,.mbox,message/rfc822,application/zip,application/x-zip-compressed,application/mbox,application/x-mbox" data-1p-ignore hidden>
+        <div id="wmActions" hidden><button id="wmRead"></button><button id="wmDelete"></button><button id="wmMore" aria-haspopup="menu" aria-controls="wmContext"></button></div>
+      </div>
+      <div id="wmScroll"><div id="wmRows"></div><p id="wmStatus" role="status"></p><button id="wmNext" hidden></button></div>
+      <div id="wmResize" role="separator" aria-orientation="vertical" aria-controls="wmList" tabindex="0"></div>
+    </section>
+    <section id="reader"></section>
+    <section id="mailSettings" hidden></section>
+  </main>
+  <div id="wmContext" role="menu" hidden></div>
+  <dialog id="wmDialog" aria-labelledby="wmPrompt"><form method="dialog" data-1p-ignore><h2 id="wmPrompt"></h2><div id="wmChoices"></div><div class="wm-buttons"><button value="" autofocus data-zh="取消">Cancel</button><button id="wmConfirm" value="ok" class="primary" data-zh="确定">Confirm</button></div></form></dialog>
+  <div id="wmToast" role="status" hidden></div>
+</body>
+</html>

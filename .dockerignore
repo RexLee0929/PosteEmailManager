@@ -1,0 +1,7 @@
+*
+!*.py
+!requirements.txt
+!static/
+!static/**
+!deploy/
+!deploy/container.toml

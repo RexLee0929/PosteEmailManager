@@ -1,0 +1,55 @@
+button {
+  min-height: 2.65rem;
+  padding: .55rem 1rem;
+  font-size: .91rem;
+  transition: background .14s, border-color .14s, color .14s;
+}
+button:enabled:active { filter: brightness(.94); }
+@media (hover:hover) {
+  button:hover { border-color: #8eb6ad; background: #f1faf7; }
+  button.primary:enabled:hover { color: white; background: #085f50; border-color: transparent; }
+}
+#wmCredentials input { min-height: 2.85rem; padding: .65rem .8rem; }
+input::placeholder, textarea::placeholder { color: #748781; }
+#wmApp input[type=checkbox]:not(.ms-switch) { width: 1.15rem; height: 1.15rem; }
+#wmApp button.choice, dialog button.choice, button.choice {
+  width: 100%; min-height: 2.85rem; padding: .65rem .8rem; justify-content: space-between;
+  font-weight: 400; text-align: left; background: white; color: var(--ink); border-color: #cbdad6;
+}
+button.choice, button.choice span { min-width: 0; max-width: 100%; }
+button.choice span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mailSettings button.choice, #wmCredentials button.choice { position: relative; justify-content: center; text-align: center; padding-inline: 1.45rem; }
+#mailSettings button.choice i, #wmCredentials button.choice i { position: absolute; right: .75rem; margin-inline: 0; }
+button.choice i {
+  width: .53rem; height: .53rem; flex: none; margin: -.2rem .28rem 0 .45rem;
+  border: solid var(--green); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg);
+}
+#wmApp #wmList button.choice { flex: 0 1 auto; width: auto; min-height: 2.2rem; padding: .35rem .55rem; gap: .3rem; font-size: .84rem; }
+#wmList button.choice i { margin-left: .15rem; }
+#wmOrder { min-width: 0; gap: .2rem; }
+:is(#wmApp,#wmCredentials,dialog,.mr-compose) button.choice:enabled:hover { border-color: #8eb6ad; background: #f1faf7; }
+:is(#wmApp,#wmCredentials,dialog,.mr-compose) button.choice[aria-expanded=true] { background: #f6fbf9; border-color: var(--green); box-shadow: 0 0 0 3px #0878631c; }
+button.choice[aria-expanded=true] i { transform: rotate(225deg); margin-top: .15rem; }
+.wm-options {
+  box-sizing: border-box; min-width: 0; position: fixed; z-index: 120; padding: .32rem; overflow: hidden auto; overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom; scrollbar-width: thin; overflow-anchor: none; container-type: inline-size;
+  background: white; color: var(--ink); border: 1px solid #cbded9; border-radius: .75rem; box-shadow: 0 .75rem 2.2rem #10373324;
+}
+.wm-options button {
+  display: flex; width: 100%; border: 0; border-radius: .5rem; justify-content: space-between;
+  white-space: normal; text-align: left; overflow-wrap: anywhere; padding: .6rem .7rem; font-weight: 400; outline-offset: -2px;
+}
+.wm-options button[aria-selected=true], .wm-options button[aria-selected=true]:enabled:hover { background: #e4f6ee; color: #056453; font-weight: 600; }
+.wm-options button[aria-selected=true]::after {
+  content: ''; width: .4rem; height: .75rem; transform: rotate(45deg); border: solid currentColor; border-width: 0 2px 2px 0; flex: none; margin-right: .3rem;
+}
+@container (max-width: 9rem) {
+  .wm-options button { padding-inline: .25rem; gap: .2rem; justify-content: center; text-align: center; }
+  .wm-options button[aria-selected=true]::after { display: none; }
+}
+@media (max-width: 60rem), (pointer: coarse) {
+  #wmApp #wmList button.choice, #mailSettings .ms-preferences .ms-row button.choice { min-height: 2.75rem; }
+  #mailSettings button.choice { padding-inline: .45rem 1.4rem; justify-content: flex-start; }
+  .wm-options button { min-height: 2.8rem; }
+  #wmQuery, .mr-compose .mr-field input { font-size: max(1rem, 16px); }
+}

@@ -1,0 +1,30 @@
+services:
+  'PEM-Collector':
+    image: ${PEM_IMAGE:-rexlee929/posteemailmanager:latest}
+    container_name: 'collector'
+    command: ["collector"]
+    restart: "unless-stopped"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      PEM_COLLECTOR_TRANSPORT: "mtls"
+      PEM_COLLECTOR_URL: "https://192.0.2.10:8790"
+      PEM_COLLECTOR_SITE: "default"
+      PEM_POSTE_DATA: "/data"
+    volumes:
+      - './collector-default:/etc/pem-collector:ro'
+      - '/home/Poste.io/data/log/auth:/data/log/auth:ro'
+      - '/home/Poste.io/data/log/delivery:/data/log/delivery:ro'
+      - '/home/Poste.io/data/queue/smtp:/data/queue/smtp:ro'
+      - '/home/Poste.io/data/queue/submission:/data/queue/submission:ro'
+      - '/home/Poste.io/data/quarantine:/data/quarantine:ro'

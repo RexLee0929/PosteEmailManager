@@ -1,0 +1,36 @@
+[Unit]
+Description=PosteEmailManager read-only collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pem-collector
+Group=pem-collector
+WorkingDirectory=/opt/pem-collector
+Environment=PEM_COLLECTOR_CONFIG=/etc/pem-collector/collector.toml
+ExecStart=/opt/pem-collector/venv/bin/python -B /opt/pem-collector/pem_collector.py
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SocketBindDeny=any
+SystemCallFilter=~bind listen accept accept4
+MemoryMax=384M
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

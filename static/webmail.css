@@ -1,0 +1,147 @@
+:root{
+  --ink:#162f2e;--green:#087863;--muted:#526e6a;--line:#dce7e3;--paper:#f4f8f6;--deep:#103733;--red:#a6382b;
+  font:100%/1.5 'Segoe UI','Microsoft YaHei',sans-serif;color:var(--ink);background:var(--paper);-webkit-text-size-adjust:100%;
+}
+@media(min-width:1920px){:root{font-size:clamp(100%,calc(56% + .37vw),144%)}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,h3,p{margin:0}
+h1{font-size:1.3rem;letter-spacing:-.025em}h2{font-size:1.1rem}
+small,time{font-size:.79rem;color:var(--muted)}
+svg{width:1.2rem;height:1.2rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button,input,select,textarea{min-width:0;background:white;border:1px solid #cbdad6;border-radius:.62rem;color:inherit;font:inherit;padding:.54rem .74rem}
+button{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;font-size:.9rem;font-weight:600;cursor:pointer;min-height:2.5rem;touch-action:manipulation;transition:background .14s,color .14s}
+button:hover{color:var(--green);background:var(--paper)}button:disabled{opacity:.55;cursor:default}
+.primary{color:white;background:var(--green);border-color:transparent}.primary:hover{background:#056452;color:white}
+:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+input[type=checkbox],input[type=radio]{width:1rem;height:1rem;accent-color:var(--green);margin:0;cursor:pointer;flex:none}
+dialog{max-width:calc(100% - 1.5rem);max-height:92dvh;padding:1.5rem;border:1px solid var(--line);border-radius:1.15rem;box-shadow:0 1.4rem 5rem #10373330;color:var(--ink)}
+dialog::backdrop{background:#102d2a66}
+body:has(dialog[open]){overflow:hidden;overscroll-behavior:none}
+dialog{height:min(12rem,92dvh);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;overflow-anchor:none}
+dialog:has(#wmImportTitle){height:min(31rem,92dvh)}
+dialog:has(#wmImportTitle) .wm-buttons{position:sticky;bottom:0;background:white;padding-block:.4rem}
+dialog.mr-choice{height:min(14rem,92dvh)}
+#wmDialog{width:24rem;overflow-wrap:anywhere}
+#wmDialog:has(#wmChoices:not(:empty)){height:min(21rem,92dvh)}
+#wmRefresh.wm-updated{position:relative}
+#wmRefresh.wm-updated:after{content:'';position:absolute;right:0;top:.2rem;width:.55rem;height:.55rem;border-radius:50%;background:var(--green)}
+#wmChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.45rem;margin-top:1rem}
+#wmChoices button{justify-content:center}#wmChoices [value=delete],#wmDelete,#wmError{color:var(--red)}
+.wm-buttons{display:flex;justify-content:flex-end;gap:.6rem;margin-top:1rem}
+#wmToast{position:fixed;inset:auto 50% max(1.5rem,env(safe-area-inset-bottom)) auto;transform:translateX(50%);width:max-content;max-width:min(92vw,36rem);overflow-wrap:anywhere;background:var(--deep);color:white;border-radius:.8rem;padding:.75rem 1.25rem;box-shadow:0 6px 24px #10373320;pointer-events:none;z-index:100}
+#wmLogin{display:grid;place-items:center;padding:1rem;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 20% 5%,#d8eee6,transparent 54%),var(--paper)}
+#wmCredentials{display:grid;gap:1.15rem;width:min(100%,25rem);padding:clamp(1.4rem,5vw,2.4rem);background:white;border:1px solid var(--line);border-radius:1.4rem;box-shadow:0 1rem 4rem #1037330d}
+#wmCredentials h1{margin-top:.7rem;font-size:1.55rem}
+#wmCredentials label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:.45rem;font-size:.9rem;font-weight:600}
+#wmSite,#wmCredentials button.choice{width:100%;min-height:2.85rem;font-size:1rem;font-weight:400}
+a.wm-brand{color:inherit;text-decoration:none}a.wm-brand:hover small{text-decoration:underline}
+#wmCredentials input{font-size:1rem;font-weight:400}#wmError{font-size:.86rem;overflow-wrap:anywhere}#wmError:empty{display:none}
+#wmSubmit,#wmCompose{min-height:2.85rem;font-size:1rem;box-shadow:0 4px 10px #08786315}
+.wm-brand{display:flex;align-items:center;gap:.68rem;line-height:1.25;font-weight:700;font-size:1.15rem;letter-spacing:-.02em}
+.wm-brand small{display:block;font-size:.73rem;font-weight:500;letter-spacing:0;margin-top:.22rem}
+#wmError{padding:.65rem .8rem;border:1px solid #f4d6cf;border-radius:.6rem;background:#fff5f2}
+#wmApp{--rail-width:clamp(13.5rem,17vw,17rem);position:relative;display:grid;grid-template-columns:var(--rail-width) clamp(18rem,var(--list-width,clamp(22rem,29vw,34rem)),calc(100% - var(--rail-width) - 24rem)) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;height:100dvh;background:white;overflow:hidden}
+#wmApp:has(#mailSettings:not([hidden])) :is(#wmList,#reader){display:none}
+#wmList{position:relative;container:mail-list / inline-size}
+#wmResize{position:absolute;inset:0 -.43rem 0 auto;width:.65rem;z-index:3;touch-action:none;cursor:col-resize;outline-offset:-2px}
+#wmResize:before{content:'';position:absolute;inset:0 auto 0 .12rem;width:3px;background:transparent;transition:background .15s}
+#wmResize:hover:before,#wmResize:focus-visible:before,.wm-resizing #wmResize:before{background:var(--green)}
+.wm-resizing{cursor:col-resize;user-select:none}.wm-resizing iframe{pointer-events:none}
+#wmRail,#wmList,#reader,#mailSettings{min-width:0;min-height:0}
+#wmRail,#wmList{display:flex;flex-direction:column;border-right:1px solid var(--line)}
+#wmRail{padding:1.65rem .9rem 1rem;background:var(--paper);overflow:auto}
+#wmRail .wm-brand{margin:0 .42rem 1.75rem}
+#wmRail button:not(.primary),#wmList button{background:transparent;border-color:transparent}
+#wmRail button:not(.primary):hover,#wmList button:hover:not(.wm-message){background:#e4f0eb;color:var(--green)}
+#wmFolders,#wmTools{display:grid;gap:.2rem;margin-top:1.3rem}
+#wmTools,#wmAccount{border-top:1px solid var(--line);padding-top:1rem}
+#wmRail :is(nav,#wmTools,#wmOptions) button{justify-content:flex-start;gap:.8rem;min-height:2.65rem;color:#385954;font-weight:500}
+#wmRail :is(#wmFolders,#wmOptions) [aria-current=true]{background:#d9eee6;color:#056452;font-weight:700}
+#wmFolders small{margin-left:auto;font-size:.76rem;font-weight:700;color:var(--green)}
+#wmRail footer{margin-top:auto;padding-top:1.5rem}
+#wmOptions{display:grid;gap:.2rem}
+#wmAccount{display:flex;justify-content:space-between;align-items:center;gap:.4rem}
+#wmTools{margin-top:.65rem;padding-top:.65rem}#wmOptions button{width:100%}
+#wmAccount{padding-left:.32rem;font-size:.83rem}
+#wmAddress{flex:1;overflow-wrap:anywhere;font-weight:600}
+#wmLogout,#wmList button:not(.wm-message){flex:none;padding:.35rem;width:2.2rem;min-height:2.2rem;color:var(--muted)}
+#wmList header,#wmSearch,#wmBar,#wmActions,#wmOrder{display:flex;align-items:center}
+#wmList header{gap:.25rem;padding:1.4rem 1rem .95rem 1.25rem}
+#wmTotal{margin-right:auto;margin-left:.22rem;font-variant-numeric:tabular-nums}
+#wmSearch{background:var(--paper);border:1px solid var(--line);border-radius:.72rem;margin:0 1.1rem;padding:.1rem .22rem}
+#wmSearch:focus-within{border-color:var(--green)}
+#wmApp #wmList #wmSearch button.choice{flex:0 0 7.2rem;background:transparent;border-color:transparent;border-left-color:var(--line);border-radius:.3rem}
+#wmQuery{flex:1;min-width:0;font-size:.9rem;outline:none;border:0;background:transparent;padding:.38rem .4rem .38rem .15rem}
+#wmBar{padding:.42rem .65rem .42rem 1.25rem;gap:.3rem .5rem;flex-wrap:wrap;border-bottom:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+#wmBar :is(#wmActions,#wmOrder){flex-wrap:wrap;justify-content:flex-end;margin-left:auto;gap:.12rem}
+#wmList #wmBar button:not(.choice){min-height:2.55rem;width:auto;gap:.3rem;padding:.35rem .42rem;font-size:.84rem;white-space:nowrap}
+#wmList #wmBar #wmDelete{color:var(--red)}
+#wmApp #wmList #wmOrder button.choice{flex:0 0 7.2rem}
+@container mail-list (max-width:29rem){
+  #wmBar{column-gap:.32rem;padding-right:.35rem}
+  #wmList #wmBar button:not(.choice){padding-inline:.32rem}
+  #wmOrder button:not(.choice) span{display:none}
+  #wmBar #wmOrder{flex:1 1 10rem;flex-wrap:nowrap}
+  #wmApp #wmList #wmOrder button.choice{padding-inline:.35rem}
+}
+@container mail-list (max-width:22rem){
+  #wmActions button span{display:none}
+  #wmBar{padding-left:.85rem}#wmRows .wm-row{padding-left:.85rem;gap:.15rem}#wmRows .wm-row.wm-unseen:before{left:.2rem}
+}
+#wmCount{margin-right:auto;white-space:nowrap;font-variant-numeric:tabular-nums}#wmSort{border-color:transparent;padding:.25rem;cursor:pointer}
+#wmDirection svg{transform:rotate(-90deg)}#wmDirection.wm-desc svg{transform:rotate(90deg)}#wmMenu svg{transform:rotate(180deg)}
+#wmScroll,#reader{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c7d9d3 transparent}
+#wmScroll{flex:1}#wmStatus,#wmNext{margin:1.2rem auto;color:var(--muted);text-align:center;font-size:.85rem;overflow-wrap:anywhere}#wmStatus:empty{display:none}
+#wmList #wmNext{display:flex;width:auto;padding:.5rem 1rem;color:var(--green);border-color:var(--line)}
+.wm-row{position:relative;display:flex;align-items:center;gap:.4rem;padding:0 .55rem 0 1.25rem;border-bottom:1px solid #e8efec}
+.wm-row:hover{background:#f8faf9}.wm-row.wm-active,.wm-row:has(:checked){background:#ecf7f2}.wm-row.wm-active{box-shadow:inset 3px 0 var(--green)}
+.wm-row.wm-unseen:before{content:'';position:absolute;left:.48rem;top:calc(50% - .21rem);width:.42rem;height:.42rem;background:var(--green);border-radius:50%}
+.wm-message{display:grid;grid-template-columns:minmax(0,1fr);flex:1;padding:1rem 0 1rem .4rem;gap:.35rem;text-align:left;font-weight:400;color:var(--muted);font-size:.87rem}
+.wm-message:has(.mr-avatar){padding-left:3rem;position:relative}
+.wm-message>.mr-avatar{position:absolute;left:.35rem;top:50%;transform:translateY(-50%);width:2.15rem;height:2.15rem;font-size:.98rem}
+@container mail-list (max-width:22rem){
+  .wm-message:has(.mr-avatar){padding-left:2.2rem}
+  .wm-message>.mr-avatar{width:1.65rem;height:1.65rem;left:.2rem;font-size:.83rem}
+  .wm-message small{max-width:45%;overflow:hidden;text-overflow:ellipsis}
+}
+.wm-message>span:not(.mr-avatar){display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-width:0}
+.wm-message :is(b,span span){display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.wm-message b{font-weight:500;color:var(--ink);font-size:.94rem}.wm-message time,.wm-message small{font-weight:400;font-size:.74rem;white-space:nowrap}
+.wm-unseen .wm-message b,.wm-unseen .wm-message span span{font-weight:700;color:var(--ink)}.wm-unseen time{color:var(--green)}
+.wm-message .wm-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;white-space:normal;overflow-wrap:anywhere;font-size:.8rem;line-height:1.5;color:var(--muted)}
+.wm-compact .wm-message{gap:.1rem;padding-block:.5rem}.wm-compact .wm-preview{-webkit-line-clamp:2}
+.wm-flag svg{width:1rem;opacity:.65}.wm-flag[aria-pressed=true] svg{color:#c05a40;fill:currentColor;opacity:1}
+.wm-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.3rem;min-height:100%;color:var(--muted);background:radial-gradient(ellipse at center,#f5faf7,white 70%)}
+.wm-empty svg{width:5rem;height:5rem;padding:1.2rem;background:#e1f1ea;border-radius:1.6rem;color:var(--green);stroke-width:1.3}
+#mailSettings{grid-area:1/2/2/4;overflow:auto;background:white}
+#wmScroll{scrollbar-gutter:stable;position:relative}
+#wmScroll.wm-failed #wmStatus{color:var(--red);padding-inline:1rem}
+#wmScroll[aria-busy=true] #wmStatus{font-variant-numeric:tabular-nums}
+#wmRows{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#wmRows .wm-target{background:#e1f1eb;outline:1px solid #badcd1;outline-offset:-1px}
+#wmContext{position:fixed;z-index:110;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;scrollbar-gutter:stable;width:min(14rem,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:hidden auto;overflow-wrap:anywhere;overscroll-behavior:contain;touch-action:pan-y pinch-zoom;border-radius:.85rem;padding:.35rem;background:white;border:1px solid var(--line);box-shadow:0 .75rem 2.2rem #10373324}
+#wmContext small{padding:.35rem .7rem;border-bottom:1px solid var(--line);margin-bottom:.2rem}
+#wmContext button{justify-content:flex-start;border:none;min-height:2.55rem;padding:.48rem .7rem;font-weight:500;outline-offset:-2px}
+#wmContext button[data-command=delete]{color:var(--red)}#wmContext [data-command=back] svg{transform:rotate(180deg)}
+#wmContext button:focus-visible{background:#e4f6ee}
+@media(prefers-reduced-motion:no-preference){
+  .wm-row{transition:background-color .12s}
+  #wmContext,#mailSettings,#wmLogin{animation:wm-enter .14s ease-out}
+  #wmList:has(#wmScroll[aria-busy=true]) #wmRefresh svg{animation:wm-spin .9s .18s linear infinite}
+  @keyframes wm-enter{from{opacity:0}to{opacity:1}}
+  @keyframes wm-spin{to{transform:rotate(360deg)}}
+}
+@media(pointer:coarse){#wmContext button{min-height:2.85rem}}
+.wm-narrow{display:none}
+@media(max-width:60rem){
+  #wmApp{display:block}#wmRail,#wmList,#reader{height:100%;border:0}
+  #wmApp:not([data-pane=rail]) #wmRail,#wmApp:not([data-pane=list]) #wmList,#wmApp:not([data-pane=reader]) #reader{display:none}
+  #wmRail{padding-bottom:max(1rem,env(safe-area-inset-bottom))}#mailSettings{grid-area:auto}#wmResize{display:none}
+  @media(prefers-reduced-motion:no-preference){#wmRail,#wmList,#reader{animation:wm-enter .14s ease-out}}
+  .wm-narrow{display:inline-flex}#wmQuery{font-size:1rem}
+  #wmList header{padding:.7rem .65rem}#wmList h1{font-size:1.1rem}
+  #wmList button:not(.wm-message){min-height:2.55rem;width:2.45rem}
+  #wmList #wmNext{width:auto}#wmList .wm-flag{width:2rem}
+  #wmScroll{padding-bottom:env(safe-area-inset-bottom)}
+}

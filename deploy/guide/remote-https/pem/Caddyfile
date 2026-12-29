@@ -1,0 +1,17 @@
+manager.example.com {
+    handle /pem-collector/v1/* {
+        reverse_proxy 127.0.0.1:8791 {
+            header_up Host manager.example.com
+            header_up X-Forwarded-For {remote_host}
+            header_up -Cookie
+            header_up -Authorization
+            header_down -Set-Cookie
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8007 {
+            header_up Host manager.example.com
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}

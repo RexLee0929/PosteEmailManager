@@ -1,0 +1,3 @@
+PEM_BIND = "0.0.0.0"
+PEM_PORT = 8787
+PEM_DATA = "/var/lib/posteemailmanager"

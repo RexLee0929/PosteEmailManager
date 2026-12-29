@@ -1,0 +1,74 @@
+services:
+  'PosteEmailManager':
+    image: ${PEM_IMAGE:-rexlee929/posteemailmanager:latest}
+    container_name: 'pem'
+    restart: "unless-stopped"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      'pem': {}
+    environment:
+      PEM_ORIGIN: "https://manager.example.com"
+      PEM_BIND: "0.0.0.0"
+      PEM_PORT: "8787"
+      PEM_DATA: "/var/lib/posteemailmanager"
+      PEM_ACCESS_FILE: "/etc/pem/access.json"
+      # 管理后台上报接口
+      PEM_COLLECTOR_HTTPS_HOST: "manager.example.com"
+      PEM_COLLECTOR_HTTPS_BIND: "0.0.0.0"
+      PEM_COLLECTOR_HTTPS_PORT: "8791"
+    ports:
+      - "127.0.0.1:8007:8787"
+      - "127.0.0.1:8791:8791"
+    volumes:
+      - './policy:/etc/pem:ro'
+      - './data:/var/lib/posteemailmanager:rw'
+
+  'PEM-Collector':
+    image: ${PEM_IMAGE:-rexlee929/posteemailmanager:latest}
+    container_name: 'collector'
+    command: ["collector"]
+    restart: "unless-stopped"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      PEM_COLLECTOR_TRANSPORT: "https"
+      PEM_COLLECTOR_URL: "https://manager.example.com"
+      PEM_COLLECTOR_SITE: "default"
+      PEM_POSTE_DATA: "/data"
+    volumes:
+      - './collector-tls/default:/etc/pem-collector:ro'
+      - '/home/Poste.io/data/log/auth:/data/log/auth:ro'
+      - '/home/Poste.io/data/log/delivery:/data/log/delivery:ro'
+      - '/home/Poste.io/data/queue/smtp:/data/queue/smtp:ro'
+      - '/home/Poste.io/data/queue/submission:/data/queue/submission:ro'
+      - '/home/Poste.io/data/quarantine:/data/quarantine:ro'
+
+networks:
+  'pem':
+    name: 'pem'
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.27.0.0/24
+          gateway: 172.27.0.1

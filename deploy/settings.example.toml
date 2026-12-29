@@ -1,0 +1,48 @@
+# Copy to settings.toml beside app.py, or set PEM_CONFIG to its absolute path.
+# Environment variables take priority over values in this file.
+PEM_ORIGIN = "https://manager.example.com"
+PEM_BIND = "127.0.0.1"
+PEM_PORT = 8787
+PEM_DATA = "/var/lib/posteemailmanager"
+PEM_LOCAL_TEST = false
+
+# Default storage is SQLite in PEM_DATA. URL-encode credentials in connection URLs.
+# PEM_DATABASE = "mysql+pymysql://pem:URL_ENCODED_PASSWORD@mysql.example.com:3306/pem?charset=utf8mb4"
+# Override the database name in a MySQL URL. Also sets the initial database in Compose.
+# MYSQL_DATABASE = "poste_manager"
+# For existing SQLite data set the destination first. Run database-migrate --check,
+# stop the service, run database-migrate, then set PEM_DATABASE_TYPE and restart.
+# PEM_MYSQL_URL = "mysql+pymysql://pem:URL_ENCODED_PASSWORD@mysql.example.com:3306/pem?charset=utf8mb4"
+# PEM_DATABASE_TYPE = "mysql"
+# PEM_REDIS_ENABLED = true
+# PEM_ACCESS_FILE = "/var/lib/posteemailmanager/access.json"
+# PEM_PASSKEY_ONLY = true
+# Leave both unset for dashboard controls. Environment > file > dashboard > defaults.
+# PEM_WEBMAIL_ENABLED = true
+# PEM_COLLECTOR_ENABLED = true
+# 签名 HTTPS 可与管理后台共用 443。按需启用采集器，并按 guide/same-https/Caddyfile 分流。
+# 原生部署的管理后台上游端口与 PEM_PORT 保持一致。管理后台的上报接口只监听回环地址。
+# PEM_COLLECTOR_HTTPS_HOST = "manager.example.com"
+# PEM_COLLECTOR_HTTPS_BIND = "127.0.0.1"
+# PEM_COLLECTOR_HTTPS_PORT = 8791
+# mTLS 直连使用专用客户端 CA。省略 PEM_COLLECTOR_BIND 可关闭此监听。
+# PEM_COLLECTOR_BIND = "127.0.0.1"
+# PEM_COLLECTOR_PORT = 8790
+# PEM_COLLECTOR_CA = "/etc/posteemailmanager/client-ca.crt"
+# PEM_COLLECTOR_CERT = "/etc/posteemailmanager/server.crt"
+# PEM_COLLECTOR_KEY = "/etc/posteemailmanager/server.key"
+# PEM_IMAP_HOST = "imap.example.com"
+# PEM_SMTP_HOST = "smtp.example.com"
+# PEM_IMAP_SECURITY = "tls"
+# PEM_SMTP_SECURITY = "tls"
+# PEM_IMAP_PORT = 993
+# PEM_SMTP_PORT = 465
+# Optional shared rate limiter. Without Redis each process uses its own counters.
+# PEM_REDIS_URL = "rediss://default:URL_ENCODED_PASSWORD@redis.example.com:6379/0"
+
+# PEM_CA = "/etc/ssl/certs/ca-certificates.crt"
+# PEM_SETUP_SERVER = "https://mail.example.com"
+# PEM_POSTE_DATA = "/mnt/poste-readonly"
+# PEM_POSTE_SSH = "/etc/posteemailmanager/poste.conf"
+# PEM_DOCTOR_DOMAINS = "example.com,example.org"
+# PEM_DOCTOR_HOSTS = "example.com=mail.example.com,example.org=mail.example.com"
