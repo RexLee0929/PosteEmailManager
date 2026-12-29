@@ -26,7 +26,7 @@ docker exec pem python app.py sites
 
 ```bash
 cd /opt/pem-release
-IMAGE=$(python3 -B -c 'import release; print(release.IMAGE)')
+IMAGE=$(python3 -B -c 'from src.release import IMAGE; print(IMAGE)')
 cd /opt/pem-config/pem
 HOST=manager.example.com
 SITE=default

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
-IMAGE = runpy.run_path(str(ROOT.parent / 'release.py'))['IMAGE']
+IMAGE = runpy.run_path(str(ROOT.parent / 'src' / 'release.py'))['IMAGE']
 
 
 def main():

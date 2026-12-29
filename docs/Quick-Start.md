@@ -19,7 +19,7 @@
 
 ```bash
 cd /opt/pem-release
-IMAGE=$(python3 -B -c 'import release; print(release.IMAGE)')
+IMAGE=$(python3 -B -c 'from src.release import IMAGE; print(IMAGE)')
 docker pull "$IMAGE"
 python3 -B deploy/configure.py \
   --domain manager.example.com --allow 203.0.113.25 \

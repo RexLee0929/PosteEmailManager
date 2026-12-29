@@ -1,7 +1,11 @@
 *
-!*.py
 !requirements.txt
-!static/
-!static/**
+!LICENSE
+!src/
+src/*
+!src/*.py
+!src/static/
+!src/static/**
 !deploy/
+deploy/*
 !deploy/container.toml

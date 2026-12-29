@@ -9,6 +9,7 @@ __pycache__/
 *.key
 *.sqlite*
 /artifacts/
+/design/
 .env.*
 *.pfx
 *.p12

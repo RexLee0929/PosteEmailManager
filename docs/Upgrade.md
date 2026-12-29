@@ -2,7 +2,7 @@
 
 # 从开发版或旧部署升级
 
-后台、WebMail 和采集器共用同一镜像。发布版本由 `release.py` 的 `VERSION` 定义，`IMAGE` 根据该值生成。生产部署建议使用固定标签并记录镜像 ID。`latest` 会随发布移动。
+后台、WebMail 和采集器共用同一镜像。发布版本由 `src/release.py` 的 `VERSION` 定义，`IMAGE` 根据该值生成。生产部署建议使用固定标签并记录镜像 ID。`latest` 会随发布移动。
 
 ## 1. 升级前记录现状
 

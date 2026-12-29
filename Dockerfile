@@ -7,8 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
     && install -d -m 0700 -o pem -g pem /var/lib/posteemailmanager
 COPY requirements.txt ./
 RUN pip install --disable-pip-version-check --no-cache-dir -r requirements.txt && pip check
-COPY *.py ./
-COPY static/ static/
+COPY LICENSE src/*.py ./
+COPY src/static/ static/
 COPY deploy/container.toml ./settings.toml
 USER 10001:10001
 EXPOSE 8787

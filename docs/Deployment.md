@@ -61,6 +61,14 @@ services:
 
 仅在同一网络命名空间的回环测试中，服务器 `PEM_LOCAL_TEST=true` 配合网页确认才允许对 `https://127.0.0.1` 或 `https://[::1]` 跳过检查。跨容器、局域网 IP 使用上述 CA 或指纹方式。
 
+## 从源码部署或升级原生服务
+
+Docker 在仓库根目录构建：`docker build -t posteemailmanager:local .`。Dockerfile 将 `src/` 中的程序和 `static/` 放到容器工作目录。容器内照常使用 `python app.py status`。
+
+原生 systemd 示例按独立的运行目录设计。将仓库 `src/` **里面的内容** 安装到 `/opt/PosteEmailManager/`，独立采集器则安装到 `/opt/pem-collector/`。在运行目录创建 `venv/`，使用该虚拟环境按仓库根目录的 `requirements.txt` 安装依赖。后台使用 `deploy/posteemailmanager.service`，采集器使用 `deploy/pem-collector.service`。升级前备份配置与数据，更新应用文件时保留原来的 `settings.toml`、虚拟环境和数据目录。
+
+直接从源码目录运行时，后台入口是 `python3 -B src/app.py`。已有数据库的实例需使用 `PEM_CONFIG` 和 `PEM_DATA` 指向原配置和数据的绝对路径，避免因程序位置变化创建空白实例。
+
 ## 直连 mTLS
 
 在管理机先完成 [证书签发](Collector.md)，再启动监听。异机把两份模板中的 `192.0.2.10` 换成管理机实际绑定的专网地址，签发时使用相同 IP；防火墙只放行邮局机到该地址的 TCP 8790。同机使用模板里的内部别名签发。`collector-tls/server/` 仅挂给管理服务，站点客户端目录仅挂给采集器。mTLS 模板的 Caddy 只代理管理站点。
