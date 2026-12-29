@@ -63,6 +63,8 @@ services:
 
 ## 从源码部署或升级原生服务
 
+原生安装先看 [Linux 原生安装](Native-Install.md)，选择带校验的发布包或指定 Git 标签。
+
 Docker 在仓库根目录构建：`docker build -t posteemailmanager:local .`。Dockerfile 将 `src/` 中的程序和 `static/` 放到容器工作目录。容器内照常使用 `python app.py status`。
 
 原生 systemd 示例按独立的运行目录设计。将仓库 `src/` **里面的内容** 安装到 `/opt/PosteEmailManager/`，独立采集器则安装到 `/opt/pem-collector/`。在运行目录创建 `venv/`，使用该虚拟环境按仓库根目录的 `requirements.txt` 安装依赖。后台使用 `deploy/posteemailmanager.service`，采集器使用 `deploy/pem-collector.service`。升级前备份配置与数据，更新应用文件时保留原来的 `settings.toml`、虚拟环境和数据目录。

@@ -12,7 +12,9 @@
 <p align="center">
   <a href="#快速开始"><strong>快速开始</strong></a> ·
   <a href="#界面预览">界面预览</a> ·
-  <a href="docs/Home.md">使用手册</a> ·
+  <a href="https://github.com/RexLee0929/PosteEmailManager/releases/latest">下载正式版</a> ·
+  <a href="https://github.com/RexLee0929/PosteEmailManager/wiki">Wiki</a> ·
+  <a href="docs/Home.md">离线手册</a> ·
   <a href="deploy/guide/">部署模板</a> ·
   <a href="docs/Upgrade.md">升级指南</a> ·
   <a href="https://github.com/RexLee0929/PosteEmailManager/issues">报告问题</a>
@@ -59,6 +61,35 @@
 </details>
 
 ## 快速开始
+
+在 [Releases](https://github.com/RexLee0929/PosteEmailManager/releases/latest) 选择安装方式：
+
+| 环境 | 下载文件 | 下一步 |
+| --- | --- | --- |
+| 已有 Docker Compose | `-deploy.tar.gz` | [生成配置并启动](docs/Quick-Start.md) |
+| 离线 Docker 主机 | `-linux-amd64.tar.gz` 和部署包 | 校验后用 `docker load -i` 导入 |
+| Linux 原生安装 | `-native.tar.gz` 或 `fetch-native.sh` | [Python 虚拟环境与 systemd](docs/Native-Install.md) |
+
+### Linux 原生安装
+
+需要 Python 3.11+ 和 `venv`。在新目录下载最新版，脚本会核对发布包的 SHA-256。首次安装依赖需要访问 Python 包源。
+
+```bash
+curl -fL --proto '=https' --proto-redir '=https' \
+  https://github.com/RexLee0929/PosteEmailManager/releases/latest/download/fetch-native.sh \
+  -o fetch-native.sh
+bash fetch-native.sh latest pem-release
+cd pem-release
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+export PEM_DATA="$HOME/.local/share/posteemailmanager-test"
+.venv/bin/python -B src/app.py setup-token
+.venv/bin/python -B src/app.py
+```
+
+在本机打开 `http://localhost:8787`。也可用 `bash fetch-native.sh v1.0.0 pem-release` 固定版本，或加 `--git` 按标签浅克隆。远程访问、独立采集器和升级见[原生安装指南](docs/Native-Install.md)。
+
+### Docker Compose
 
 **准备工作：** 一台已运行的 Poste.io 及其管理员账号，一台 Linux `amd64` 主机，Docker Compose、Python 3、Git，以及一个由宿主机 Caddy 提供 HTTPS 的管理域名。部署目标包括 Ubuntu、Debian 和 fnOS；已在 fnOS 虚拟机验证。内网测试可以使用[局域网 DNS 和私有 CA](docs/Deployment.md)。
 

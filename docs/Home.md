@@ -4,7 +4,7 @@
 
 | 步骤 | 页面 | 解决的问题 |
 | --- | --- | --- |
-| ① | [快速开始](Quick-Start.md) | 生成配置、启动后台、创建管理员、绑定第一台 Poste.io |
+| ① | [Docker 快速开始](Quick-Start.md) · [Linux 原生安装](Native-Install.md) | 从 Releases 获取程序、校验、启动后台、创建管理员、绑定第一台 Poste.io |
 | ② | [部署与网络](Deployment.md) · [安全与恢复](Security.md) | 同机或异机、Caddy、真实 IP、私有证书、通行密钥 |
 | ③ | [采集器](Collector.md) | 签发证书、配对、只读挂载、从网页调整上报 |
 | ④ | [邮箱与 Sieve](Mailboxes-and-Sieve.md) · [WebMail](WebMail.md) | 创建邮箱、应用模板、管理配额、收发邮件 |

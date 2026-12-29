@@ -2,7 +2,8 @@
 
 **安装**
 
-- [快速开始](Quick-Start.md)
+- [Docker 快速开始](Quick-Start.md)
+- [Linux 原生安装](Native-Install.md)
 - [部署与网络](Deployment.md)
 - [安全与恢复](Security.md)
 - [采集器配对](Collector.md)

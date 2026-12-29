@@ -2,6 +2,8 @@
 
 # 第一次部署
 
+本页使用 Docker。直接运行 Python 请看 [Linux 原生安装](Native-Install.md)。在 [GitHub Releases](https://github.com/RexLee0929/PosteEmailManager/releases/latest) 下载对应版本的 `-deploy.tar.gz` 和 `SHA256SUMS`，如需离线导入 Docker 镜像，再下载 `-linux-amd64.tar.gz`。在单独的下载目录执行 `sha256sum -c --ignore-missing SHA256SUMS`，确认每个下载的包均显示 `OK`。将部署包解压到新的 `/opt/pem-release` 目录，包内直接包含 `deploy/` 与 `src/release.py`。
+
 以下步骤以**两台 Linux 主机、宿主机 Caddy、签名 HTTPS** 为例。管理机运行 PEM 和 WebMail；邮局机已有 Poste.io，之后再启动采集器。命令在有 Docker 管理权限的终端执行，目录授权步骤使用 root。已有实例请走 [升级流程](Upgrade.md)。
 
 ## 1. 备齐四个值
