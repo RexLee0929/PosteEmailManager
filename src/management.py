@@ -54,10 +54,10 @@ def template_document(item):
     return dict(id=item.id, name=item.name, revision=item.revision, default=bool(item.is_default))
 
 
-def combine_scripts(selection, email):
+def combine_source(selection, hosts):
     if not isinstance(selection, list) or not 1 <= len(selection) <= 100:
         raise Problem('请选择 1 至 100 条模板规则')
-    host = email.split('@')[1]
+    hosts = set(hosts)
     revisions = {}
     for entry in selection:
         if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or len(entry['id']) != 32:
@@ -65,24 +65,32 @@ def combine_scripts(selection, email):
         if entry['id'] in revisions or type(entry.get('revision')) is not int:
             raise Problem('模板已变更或重复，请重新选择', 409)
         revisions[entry['id']] = entry['revision']
+    template, binding = models().Template, models().TemplateDomain
+    query = (select(template, binding.domain).join(binding).where(binding.domain.in_(hosts), template.id.in_(revisions))
+             .order_by(template.position, template.id))
     with Session() as db:
-        query = select(models().Template).join(models().TemplateDomain).where(models().TemplateDomain.domain == host,
-                                                           models().Template.id.in_(list(revisions)))
-        rows = {r.id: r for r in db.scalars(query)}
-    if {uid: r.revision for uid, r in rows.items()} != revisions:
+        rows, bound = {}, {}
+        for row, host in db.execute(query):
+            rows[row.id] = row
+            bound.setdefault(row.id, set()).add(host)
+    if {uid: r.revision for uid, r in rows.items()} != revisions or any(domains != hosts for domains in bound.values()):
         raise Problem('模板已变更或不属于此域名，请重新选择', 409)
     parts, extensions = [], {}
-    for uid in revisions:
-        text = decrypt(rows[uid].script)
+    for row in rows.values():
+        text = decrypt(row.script)
         if len(selection) == 1:
-            return render_script(text, email)
+            return text
         required, part = split_requirements(text)
         for name in required:
             extensions.setdefault(name.lower(), name)
         parts.append(part)
     if extensions:
         parts.insert(0, 'require [' + ', '.join(f'"{name}"' for name in extensions.values()) + '];')
-    return render_script('\n\n'.join(parts), email)
+    return '\n\n'.join(parts)
+
+
+def combine_scripts(selection, email):
+    return render_script(combine_source(selection, [email.split('@')[1]]), email)
 
 
 def box_fields(row):

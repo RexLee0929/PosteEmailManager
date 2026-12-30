@@ -37,9 +37,12 @@
   function dialog(title,id,cls,cleanup) {
     const win=panel=add(document.body,'dialog','','batch-panel '+cls);
     win.setAttribute('aria-labelledby',id);
-    const top=add(win,'div','','batch-dialog-head');
+    const top=add(win,'header','','batch-dialog-head');
+    const mark=add(top,'span','','batch-dialog-icon');
+    mark.innerHTML=icon(cls==='reset-panel'?'key':'rules');
     add(top,'h2',title).id=id;
-    const close=control(top,'×','batch-dialog-close');
+    const close=control(top,'','batch-dialog-close');
+    close.innerHTML=icon('close');
     const labelClose=label=>{close.setAttribute('aria-label',label);close.title=label;};
     labelClose(tr('关闭','Close'));
     const body=add(win,'div','','batch-dialog-body');
@@ -56,6 +59,15 @@
     win.oncancel=e=>{e.preventDefault();if(!close.disabled)dismiss();};
     win.onclose=dismiss;
     return {win,body,close,labelClose,active,dismiss};
+  }
+  function dialogActions(win,dismiss,confirmText,applyText){
+    const footer=add(win,'footer','','batch-dialog-footer');
+    const confirm=check(footer,confirmText);
+    const actions=add(footer,'div','','batch-footer-actions');
+    const cancel=control(actions,tr('取消','Cancel'));
+    cancel.onclick=dismiss;
+    const apply=control(actions,applyText,'batch-danger');
+    return {footer,confirm,cancel,apply};
   }
   function matchResults(group,items,valid) {
     const matches=new Map(), seen=new Set();
@@ -98,203 +110,165 @@
   }
 
   async function openBatch() {
-    if(panel?.open || !canWrite() || selectionScope!==scope() || !selected.size) return;
-    const emails=[...selected.keys()], hosts=[...new Set(emails.map(s=>s.split('@')[1]))];
-    const {win,body,close,active,dismiss}=dialog(tr('Sieve 规则','Sieve rules'),'batchTitle','sieve-panel');
-    add(body,'p',tr(`已选 ${emails.length} 个邮箱 · ${hosts.length} 个域名`,`${emails.length} mailboxes across ${hosts.length} domains`),'batch-target-count');
+    if(panel?.open || !canWrite() || selectionScope!==scope() || !selected.size)return;
+    const emails=[...selected.keys()], hosts=[...new Set(emails.map(email=>email.split('@')[1]))];
+    let sourceRequest;
+    const {win,body,close,active,dismiss}=dialog(tr('编辑 Sieve 规则','Edit Sieve rules'),'batchTitle','sieve-panel',()=>sourceRequest?.abort());
+    const summary=add(body,'div','','batch-sieve-summary');
+    add(summary,'strong',tr(`${emails.length} 个邮箱 · ${hosts.length} 个域名`,`${emails.length} mailboxes · ${hosts.length} domains`));
+    add(summary,'p',tr('覆盖后，现有规则将被整份替换。','Overwriting replaces the entire existing script.'),'hint');
     const editor=add(body,'section','','batch-editor');
-    add(editor,'h3',tr('模板','Templates'));
+    add(editor,'h3',tr('规则模板','Rule templates'));
     const message=add(editor,'p',tr('正在查找共有模板…','Loading shared templates…'),'hint');
     message.setAttribute('role','status');
     const list=add(editor,'div','','checks batch-options');
-    const scriptHead=add(editor,'div','','between batch-script-head');
-    const scriptLabel=add(scriptHead,'label',tr('Sieve 脚本','Sieve script'));
+    const scriptLabel=add(editor,'label',tr('手写脚本','Manual script'),'batch-script-label');
     scriptLabel.htmlFor='batchScript';
-    const targetLabel=add(scriptHead,'label','','batch-preview-target');
-    const label=tr('预览邮箱','Preview mailbox');
-    const target=add(targetLabel,'select');
-    target.setAttribute('aria-label',label);
     const script=add(editor,'textarea','','batch-script');
     script.id=scriptLabel.htmlFor;
     script.maxLength=maxScript;
     script.spellcheck=false;
-    script.rows=7;
+    script.rows=6;
     script.dir='ltr';
     const hint=add(editor,'small','','hint');
     hint.id='batchScriptHint';
     hint.setAttribute('aria-live','polite');
     script.setAttribute('aria-describedby',hint.id);
-    const preview=control(body,tr('逐个预览','Preview each mailbox'),'primary batch-preview');
     const output=add(body,'section','','batch-output');
-    let shared=[], options=[], draft='', renderSequence=0;
-    const rendered=new Map();
+    const {footer,confirm,cancel,apply}=dialogActions(win,dismiss,tr('确认替换现有规则','Confirm replacing existing rules'),tr('覆盖 Sieve 规则','Overwrite Sieve rules'));
+    let shared=[], options=[], draft='', sourceReady=false;
+    const choices=()=>shared.filter((r,i)=>options[i].checked).map(({id,revision})=>({id,revision}));
     function source() {
-      const selection=shared.filter((r,i)=>options[i].checked).map(({id,revision})=>({id,revision}));
-      return selection.length?{selection}:draft.trim()&&draft.length<=maxScript?{script:draft}:null;
+      const selection=choices();
+      if(selection.length)return sourceReady?{selection}:null;
+      return draft.trim()&&new TextEncoder().encode(draft).length<=maxScript?{script:draft}:null;
     }
-    function updatePreview() {
-      preview.disabled=editor.inert||!source();
+    function updateApply(){
+      apply.disabled=editor.inert||!confirm.checked||!source();
     }
-    function setTargets(selection, value='') {
-      targetLabel.hidden=!selection&&!rendered.size;
-      target.replaceChildren(...(selection?[]:[new Option(tr('手写脚本','Manual script'),'')]),
-        ...(selection?emails:[...rendered.keys()]).map(email=>new Option(email,email)));
-      if([...target.options].some(option=>option.value===value))target.value=value;
-    }
-    async function renderBox() {
-      const id=++renderSequence, rule=source(), email=target.value;
-      script.readOnly=!!email;
-      scriptLabel.textContent=email?tr('脚本预览','Script preview'):tr('手写脚本','Manual script');
-      script.value=email?rendered.get(email)??'':draft;
+    async function showSource(){
+      sourceRequest?.abort();
+      const selection=choices(), templated=selection.length>0;
+      sourceReady=false;
+      confirm.checked=false;
+      scriptLabel.textContent=templated?tr('模板预览（只读）','Template preview (read-only)'):tr('手写脚本','Manual script');
+      script.readOnly=templated;
+      script.value=templated?'':draft;
       script.scrollTop=0;
-      script.placeholder=email?'':tr('直接输入脚本，或选择上方模板','Write a script or choose a template above');
-      hint.textContent=email?tr('只读 · 显示为此邮箱渲染的脚本。','Read-only · Script rendered for this mailbox.'):
-        tr('未选择模板，可以手写脚本。','No template selected. You can write a script here.');
-      if(!email||rendered.has(email)||!rule?.selection)return;
-      hint.textContent=tr('正在渲染脚本…','Rendering script…');
+      script.placeholder=templated?'':tr('输入要应用到所选邮箱的 Sieve 脚本','Enter the Sieve script to apply to the selected mailboxes');
+      hint.textContent=templated?tr('正在合并所选模板…','Combining selected templates…'):
+        tr('变量 {{email}}、{{user}} 和 {{domain}} 会在应用时替换。','Variables {{email}}, {{user}}, and {{domain}} are substituted when you apply the script.');
+      updateApply();
+      if(!templated)return;
+      const request=sourceRequest=new AbortController();
       try {
-        const data=await api('sieve/preview',{email,...rule});
-        if(id!==renderSequence||!active())return;
-        script.value=data.script;
-        hint.textContent=tr('只读 · 显示为此邮箱渲染的脚本。','Read-only · Script rendered for this mailbox.');
-      } catch(error) {
-        if(id!==renderSequence||!active())return;
-        hint.textContent=tr('预览失败：','Preview failed: ')+errorMessage(error.message);
+        const {script:code}=await requestApi('sieve/batch',{action:'template',selection,domains:hosts},request.signal);
+        if(request.signal.aborted||!active())return;
+        if(typeof code!=='string'||!code.trim())throw new Error(errorMessage());
+        if(new TextEncoder().encode(code).length>maxScript)throw new Error(tr('合并后的脚本超过 60 KB。','The combined script exceeds 60 KB.'));
+        script.value=code;
+        sourceReady=true;
+        hint.textContent=tr('按模板库顺序合并；变量在应用时才替换。','Combined in library order. Variables are substituted only when you apply the script.');
+      }catch(error){
+        if(request.signal.aborted||!active())return;
+        hint.textContent=tr('无法显示模板源码：','Could not load the template source: ')+errorMessage(error.message);
       }
+      updateApply();
     }
-    function invalidate() {
-      rendered.clear();
-      const selectedTarget=target.value;
-      setTargets(!!source()?.selection,selectedTarget);
-      output.replaceChildren();
-      renderBox();
-      updatePreview();
-    }
-    list.onchange=invalidate;
-    target.onchange=renderBox;
-    script.oninput=()=>{
-      draft=script.value;
-      if(rendered.size){rendered.clear();setTargets(false);}
-      output.replaceChildren();
-      updatePreview();
-    };
-    invalidate();
+    list.onchange=showSource;
+    script.oninput=()=>{draft=script.value;confirm.checked=false;updateApply();};
+    confirm.onchange=updateApply;
+    showSource();
     win.showModal();
-    const isFailure=item=>item.ok===false && typeof item.error==='string';
-    preview.onclick=async()=>{
+    const isFailure=item=>item.ok===false&&typeof item.error==='string';
+    apply.onclick=async()=>{
       if(!active())return dismiss();
       const rule=source();
-      if(preview.disabled||!rule)return;
-      const selectedTarget=target.value;
-      renderSequence++;
-      rendered.clear();
-      output.replaceChildren();
-      preview.disabled=editor.inert=true;
+      if(apply.disabled||!confirm.checked||!rule)return;
+      close.disabled=cancel.disabled=apply.disabled=confirm.disabled=editor.inert=true;
+      editor.hidden=true;
+      footer.setAttribute('aria-busy','true');
       const progress=add(output,'p','','batch-progress');
       progress.setAttribute('role','status');
       const results=add(output,'div','','batch-results');
       const ready=[], tickets=new Map(), labels=new Map();
-      for(let i=0;i<emails.length;i+=10) {
+      let preflightFailed=0;
+      for(let i=0;i<emails.length;i+=10){
         const group=emails.slice(i,i+10);
-        progress.textContent=tr(`预览中 ${i}/${emails.length}`,`Previewing ${i}/${emails.length}`);
+        progress.textContent=tr(`正在检查目标邮箱 ${i}/${emails.length}`,`Checking mailboxes ${i}/${emails.length}`);
         let matches=new Map(), error='';
         try {
-          const data=await api('sieve/batch',{action:'preview',emails:group,...rule});
-          matches=matchResults(group,data?.results,item=>isFailure(item)||
-            item.ok===true&&typeof item.script==='string'&&typeof item.ticket==='string'&&!!item.ticket);
-        } catch(e) {error=e.message;}
+          const data=await api('sieve/batch',{action:'preview',emails:group,ticketsOnly:true,...rule});
+          matches=matchResults(group,data?.results,item=>isFailure(item)||item.ok===true&&typeof item.ticket==='string'&&!!item.ticket);
+        }catch(e){error=e.message;}
         if(!active())return dismiss();
-        for(const email of group) {
-          const item=matches.get(email);
-          if(!item?.ok) {
-            add(results,'p',`${email} · ${tr('预览失败：','Preview failed: ')}${errorMessage(item?.error||error)}`,'danger');
+        for(const email of group){
+          const item=matches.get(email), row=add(results,'div','','batch-result');
+          add(row,'span',email);
+          if(!item?.ok){
+            preflightFailed++;
+            add(row,'small',tr('检查失败：','Check failed: ')+errorMessage(item?.error||error),'danger');
             continue;
           }
           ready.push(email);
           tickets.set(email,item.ticket);
-          rendered.set(email,item.script);
-          const row=add(results,'div','','batch-result');
-          labels.set(email,row);
-          const view=control(row,email,'link');
-          view.disabled=true;
-          view.onclick=()=>{
-            target.value=email;
-            labelChoice(target);
-            renderBox();
-            script.focus({preventScroll:true});
-            script.scrollIntoView({block:'nearest'});
-          };
+          labels.set(email,add(row,'small',tr('等待覆盖','Awaiting overwrite')));
         }
       }
-      setTargets(!!rule.selection,selectedTarget);
-      renderBox();
-      editor.inert=false;
-      results.querySelectorAll('button').forEach(button=>button.disabled=false);
-      updatePreview();
-      const previewFailed=emails.length-ready.length;
-      progress.textContent=tr(`可覆盖 ${ready.length} · 预览失败并跳过 ${previewFailed}`,`${ready.length} ready · ${previewFailed} failed preview and skipped`);
-      if(!ready.length)return;
-      const confirmation=add(output,'div','','batch-confirm');
-      const confirm=check(confirmation,tr(`确认用预览脚本完整覆盖以上 ${ready.length} 个预览成功邮箱的现有规则，无法撤销。`,`Replace all existing rules for the ${ready.length} successfully previewed mailboxes. This cannot be undone.`));
-      const apply=control(confirmation,tr(`覆盖 ${ready.length} 个邮箱`,`Overwrite ${ready.length} mailboxes`),'danger');
-      apply.disabled=true;
-      confirm.onchange=()=>{apply.disabled=!confirm.checked;};
-      apply.onclick=async()=>{
+      let success=0, failed=0, unknown=0, submitted=0;
+      while(submitted<ready.length&&!unknown){
+        const group=ready.slice(submitted,submitted+5);
+        progress.textContent=tr(`正在覆盖规则 ${submitted}/${ready.length}`,`Overwriting rules ${submitted}/${ready.length}`);
+        submitted+=group.length;
+        let matches=new Map();
+        try {
+          const data=await api('sieve/batch',{action:'apply',confirm:true,emails:group,...rule,tickets:Object.fromEntries(group.map(email=>[email,tickets.get(email)]))});
+          matches=matchResults(group,data?.results,item=>item.ok===true||isFailure(item));
+        }catch{}
         if(!active())return dismiss();
-        if(!confirm.checked || apply.disabled)return;
-        close.disabled=apply.disabled=confirm.disabled=editor.inert=preview.disabled=true;
-        results.querySelectorAll('button').forEach(button=>button.disabled=true);
-        let success=0, failed=0, unknown=0, submitted=0;
-        while(submitted<ready.length&&!unknown) {
-          const group=ready.slice(submitted,submitted+5);
-          progress.textContent=tr(`覆盖中 ${submitted}/${ready.length}`,`Applying ${submitted}/${ready.length}`);
-          submitted+=group.length;
-          let matches=new Map();
-          try {
-            const data=await api('sieve/batch',{action:'apply',confirm:true,emails:group,...rule,tickets:Object.fromEntries(group.map(email=>[email,tickets.get(email)]))});
-            matches=matchResults(group,data?.results,item=>item.ok===true||isFailure(item));
-          } catch {}
-          if(!active())return dismiss();
-          for(const email of group) {
-            const label=labels.get(email), item=matches.get(email);
-            if(item?.ok) {
-              success++;
-              selected.delete(email);
-              add(label,'strong',' · '+tr('成功','Success'),'batch-success');
-            } else if(item&&!item.unknown) {
-              failed++;
-              add(label,'strong',' · '+tr('失败：','Failed: ')+item.error,'danger');
-            } else {
-              unknown++;
-              selected.delete(email);
-              add(label,'strong',` · ${uncertain()}${item?.error?' '+item.error:''}`,'danger');
-            }
+        for(const email of group){
+          const label=labels.get(email), item=matches.get(email);
+          if(item?.ok){
+            success++;
+            selected.delete(email);
+            label.textContent=tr('覆盖成功','Overwrite successful');
+            label.className='batch-success';
+          }else if(item&&!item.unknown){
+            failed++;
+            label.textContent=tr('失败：','Failed: ')+item.error;
+            label.className='danger';
+          }else{
+            unknown++;
+            selected.delete(email);
+            label.textContent=uncertain()+(item?.error?' '+item.error:'');
+            label.className='danger';
           }
         }
-        for(const email of ready.slice(submitted))add(labels.get(email),'strong',' · '+skipped(),'hint');
-        const remaining=ready.length-submitted;
-        progress.textContent=tr(`成功 ${success} · 失败 ${failed} · 未确认 ${unknown} · 未提交 ${remaining} · 预览失败 ${previewFailed}`,`${success} succeeded · ${failed} failed · ${unknown} unconfirmed · ${remaining} not submitted · ${previewFailed} failed preview`);
-        confirmation.remove();
-        close.disabled=false;
-        refresh?.();
-      };
+      }
+      for(const email of ready.slice(submitted))labels.get(email).textContent=skipped();
+      const remaining=ready.length-submitted;
+      progress.textContent=tr(`成功 ${success} · 失败 ${failed} · 未确认 ${unknown} · 未提交 ${remaining} · 检查失败 ${preflightFailed}`,`${success} succeeded · ${failed} failed · ${unknown} unconfirmed · ${remaining} not submitted · ${preflightFailed} failed checks`);
+      confirm.parentElement.hidden=apply.hidden=true;
+      footer.removeAttribute('aria-busy');
+      cancel.textContent=tr('关闭','Close');
+      close.disabled=cancel.disabled=false;
+      cancel.focus({preventScroll:true});
+      if(submitted)refresh?.();
     };
     try {
       const templates=(await api('domains')).templates||{};
       if(!active())return dismiss();
-      shared=(templates[hosts[0]]||[]).filter(r=>hosts.every(h=>templates[h]?.some(t=>t.id===r.id && t.revision===r.revision)));
+      shared=(templates[hosts[0]]||[]).filter(r=>hosts.every(h=>templates[h]?.some(t=>t.id===r.id&&t.revision===r.revision)));
       options=shared.map((r,i)=>{
         const input=check(list,`${i+1}. ${r.name}`);
         if(r.default)add(input.parentElement,'small',tr('默认','Default'),'badge');
         return input;
       });
-      message.textContent=shared.length?
-        tr('按模板库顺序执行，可多选。stop; 会跳过后续规则。','Templates run in library order. Select one or more. stop; skips subsequent rules.'):
+      message.textContent=shared.length?tr('可多选，按模板库顺序执行。','Select one or more templates. Rules run in library order.'):
         tr('所选域名没有共有模板，可直接编写脚本。','The selected domains have no shared templates. You can write a script here.');
-      updatePreview();
-    } catch(error) {
+    }catch(error){
       if(!active())return dismiss();
-      message.textContent=tr('无法加载模板。仍可使用手动脚本。','Could not load templates. You can still use a manual script.')+' '+errorMessage(error.message);
+      message.textContent=tr('无法加载模板，仍可手写脚本。','Could not load templates. You can still write a script.')+' '+errorMessage(error.message);
     }
   }
 
@@ -330,24 +304,28 @@
       for(const row of rows){row.password='';row.code.textContent='';}
       rows.length=0;
     });
-    add(body,'p',tr('旧密码将立即失效，邮箱登录会话将结束。新密码仅显示一次，请在关闭前妥善保存。','Old passwords will stop working and mailbox sessions will end. Save the new passwords before closing this one-time view.'),'batch-reset-note');
     const prompt=add(body,'section','','batch-reset-prompt');
-    add(prompt,'h3',tr(`已选 ${n} 个邮箱`,`${n} selected mailboxes`));
-    add(prompt,'p',tr('管理员邮箱将跳过。','Administrator mailboxes will be skipped.'),'hint');
+    const impact=add(prompt,'div','','batch-reset-impact');
+    add(impact,'strong',tr('生成新的随机密码','Generate new random passwords'));
+    add(impact,'p',tr('旧密码将立即失效，邮箱会话将结束。新密码仅显示一次，请在关闭前保存。','Old passwords stop working immediately and mailbox sessions end. Save the new passwords before closing this one-time view.'));
+    const targetsHead=add(prompt,'div','','batch-reset-target-head');
+    add(targetsHead,'h3',tr(`已选 ${n} 个邮箱`,`${n} selected mailboxes`));
+    add(targetsHead,'small',tr('将跳过管理员邮箱','Administrator mailboxes will be skipped'));
     const addresses=add(prompt,'ul','','batch-reset-targets');
     for(const email of emails)add(addresses,'li',email);
-    const confirmation=add(prompt,'div','','batch-confirm');
-    const confirm=check(confirmation,tr('确认生成新的随机密码，操作无法撤销。','Generate new random passwords. This cannot be undone.'));
-    const apply=control(confirmation,tr(`确认重置 (${n})`,`Confirm reset (${n})`),'danger');
+    const {footer,confirm,cancel,apply}=dialogActions(win,dismiss,tr('我确认重置密码','I confirm the password reset'),tr('重置密码','Reset passwords'));
+    apply.insertAdjacentHTML('afterbegin',icon('key'));
     apply.disabled=true;
     confirm.onchange=()=>apply.disabled=!confirm.checked;
     win.showModal();
     apply.onclick=async()=>{
       if(!active())return dismiss();
       if(!confirm.checked||apply.disabled)return;
-      close.disabled=apply.disabled=true;
+      close.disabled=cancel.disabled=apply.disabled=confirm.disabled=true;
+      footer.setAttribute('aria-busy','true');
       prompt.remove();
       const progress=add(body,'p','','batch-progress');progress.setAttribute('role','status');
+      add(body,'p',tr('新密码只在本窗口显示，请在关闭前保存。','New passwords are shown only here. Save them before closing.'),'hint');
       const tools=add(body,'div','','row reset-tools');
       const feedback=add(body,'small','','reset-feedback');feedback.setAttribute('role','status');
       const list=add(body,'div','','reset-list');
@@ -430,8 +408,12 @@
         all.onclick=()=>{const visible=rows.some(r=>!r.visible);for(const row of rows)show(row,visible);updateToggle();};
         control(tools,tr('复制全部邮箱和密码','Copy all addresses and passwords')).onclick=()=>copy(rows.map(r=>r.email+'\t'+r.password).join('\n'),tr('已复制全部成功项','All successful resets copied'));
       }
-      close.disabled=false;
-      if(rows.length)labelClose(tr('关闭并清空','Close and clear'));
+      confirm.parentElement.hidden=apply.hidden=true;
+      footer.removeAttribute('aria-busy');
+      close.disabled=cancel.disabled=false;
+      cancel.textContent=rows.length?tr('关闭并清空','Close and clear'):tr('关闭','Close');
+      labelClose(tr('关闭窗口','Close window'));
+      cancel.focus({preventScroll:true});
       syncSelection?.();
     };
   };

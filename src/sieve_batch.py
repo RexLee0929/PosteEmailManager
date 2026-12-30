@@ -6,8 +6,8 @@ from cryptography.fernet import InvalidToken
 from flask import g, request
 
 from language import tr, translate
-from management import combine_scripts
-from poste import EMPTY_SIEVE, Problem, address, render_script
+from management import combine_scripts, combine_source
+from poste import EMPTY_SIEVE, Problem, address, domain, render_script
 from store import Session, cipher, digest, log
 
 
@@ -208,6 +208,13 @@ def register(app, poste, field, flag, lock):
     @app.post('/api/sieve/batch')
     def sieve_batch():
         action = field('action')
+        if action == 'template':
+            hosts = g.body.get('domains')
+            if (set(g.body) != {'action', 'selection', 'domains'} or not isinstance(hosts, list)
+                    or not 1 <= len(hosts) <= 100 or not all(isinstance(host, str) for host in hosts)):
+                raise Problem(tr('请选择模板和目标域名。', 'Choose templates and target domains.'))
+            with lock:
+                return dict(script=combine_source(g.body['selection'], [domain(host) for host in hosts]))
         if action not in ('preview', 'apply'):
             raise Problem(tr('未知操作', 'Unknown action.'))
         apply = action == 'apply'
@@ -221,6 +228,7 @@ def register(app, poste, field, flag, lock):
             if not isinstance(source, str) or len(source) > 60000 or not source.strip() or '\0' in source:
                 raise Problem(tr('脚本为空、包含无效字符或超过 60 KB。', 'The script is blank, contains invalid characters or exceeds 60 KB.'))
         tickets = g.body.get('tickets')
+        tickets_only = not apply and flag('ticketsOnly')
         if apply and (not flag('confirm') or not isinstance(tickets, dict)):
             raise Problem(tr('请先预览并确认覆盖现有规则', 'Preview and confirm the replacement first.'))
         client = poste() if apply else None
@@ -242,7 +250,9 @@ def register(app, poste, field, flag, lock):
                     attempted = True
                     client.call('boxes/' + quote(email) + '/sieve', 'PATCH', {'script': script})
                 else:
-                    item.update(script=script, ticket=cipher.encrypt(stamp).decode())
+                    item['ticket'] = cipher.encrypt(stamp).decode()
+                    if not tickets_only:
+                        item['script'] = script
                 item['ok'] = True
             except InvalidToken:
                 item['error'] = tr('预览无效或已过期，请重新预览', 'Invalid or expired preview. Preview again.')
