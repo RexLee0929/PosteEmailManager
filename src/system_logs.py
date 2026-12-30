@@ -31,9 +31,11 @@ SOURCES = {
               'redis_limiter': {'operation_error'}, 'redis_cache': {'operation_error'}},
 }
 _METHODS = ('GET', 'HEAD', 'POST', 'OPTIONS')
+_SMTP_OPERATIONS = {'manual': 'smtp_manual', 'auto': 'smtp_automatic_bans', 'karma': 'smtp_reputation'}
 _OPERATIONS = {
     'pem': {'home', 'setup', 'login', 'logout', 'verify_session', 'options', 'finish', 'bind_site',
-            'storage', 'database', 'runtime', 'state', 'sync_status', 'console_api', 'console_other'},
+            'storage', 'database', 'runtime', 'state', 'sync_status', 'console_api', 'console_other',
+            'smtp_list', *_SMTP_OPERATIONS.values()},
     'webmail': {'home', 'state', 'login', 'logout', 'connection', 'folders', 'list', 'message', 'action',
                 'import', 'render', 'attachment', 'export', 'draft', 'send', 'preferences', 'identities',
                 'filters', 'block', 'delegated', 'mail_api'},
@@ -257,6 +259,10 @@ def request_finished(status, ms):
         record('webmail', 'pem_webmail', 'request', status=status, ms=ms, method=request.method, operation=operation)
     elif endpoint or request.path.startswith('/api/'):
         operation = endpoint if endpoint in _OPERATIONS['pem'] else 'console_api' if request.path.startswith('/api/') else 'console_other'
+        if endpoint == 'smtp_list':
+            kind = g.get('body', {}).get('kind')
+            if isinstance(kind, str):
+                operation = _SMTP_OPERATIONS.get(kind, operation)
         record('pem', 'console', 'request', status=status, ms=ms, method=request.method, operation=operation)
 
 
