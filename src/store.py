@@ -466,6 +466,8 @@ if pending_file.exists() or active_file.exists():
 
 if not database_transfer.offline:
     from sqlalchemy import inspect
+    import system_logs
+    system_logs.use_database(DATA, engine)
     Control.metadata.create_all(engine)
     with engine.begin() as connection:
         for table in (ConsoleLogin.__tablename__, ConsolePasskey.__tablename__):
