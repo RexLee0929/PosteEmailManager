@@ -458,6 +458,13 @@ function collectorSetup(){
     ${opField(tr('管理后台网桥名称','Admin bridge name'),'network','pem','required maxlength="60"')}
     ${opField(tr('管理后台网桥子网','Admin bridge subnet'),'subnet','172.27.0.0/24','required maxlength="18"')}
     ${opField(tr('管理后台网桥网关','Admin bridge gateway'),'gateway','172.27.0.1','required maxlength="15"')}
+    ${opField(tr('采集器网桥名称','Collector bridge name'),'collectorNetwork','pem-collector','required maxlength="60"')}
+    ${opField(tr('采集器网桥子网','Collector bridge subnet'),'collectorSubnet','172.28.0.0/24','required maxlength="18"')}
+    ${opField(tr('采集器网桥网关','Collector bridge gateway'),'collectorGateway','172.28.0.1','required maxlength="15"')}
+    </div>
+    ${hint(tr('采集器网桥默认随管理后台网桥调整；手动填写的值会保留。请避开宿主机已有的网桥和局域网网段。','The collector bridge follows the admin bridge by default and keeps custom values. Avoid existing Docker and LAN subnets on each host.'))}
+    ${opButton(tr('恢复采集器网桥自动值','Restore automatic collector bridge values'),'collectorAutoNetwork')}
+    <div class="fields">
     ${opField(tr('容器进程数上限','Process limit'),'pids',256,'required min="32" max="8192"','number')}
     ${opField(tr('临时目录容量（MiB）','Temporary space (MiB)'),'tmpSize',32,'required min="8" max="4096"','number')}
     ${opField(tr('单个容器日志文件大小（MiB）','Container log file size (MiB)'),'logSize',10,'required min="1" max="1024"','number')}
@@ -487,7 +494,11 @@ function collectorSetup(){
     ${configBlock(tr('采集器 · 验证同步并启动','Collector · Test sync and start'),'run')}
     ${hint(tr('返回数据源刷新，确认在线、目录可读及最后上报。TLS 失败检查主机名、CA、证书有效期与两端时钟；拒绝访问检查 SITE 和指纹。','Refresh Source to check online status, readable folders and last report. For TLS errors check hostname, CA, expiry and clocks. For denied access check SITE and fingerprint.'))}</details>
     <details><summary>${tr('其他方式 · docker run','Alternative · docker run')}</summary>
-    ${configBlock(tr('PEM 管理后台 · 追加到镜像名前','PEM Admin · Insert before image'),'listener')}
+    ${hint(tr('分别在对应主机准备网桥；已有同名网桥时，请先用 docker network inspect 核对驱动、子网、网关及内部网络模式。将下列 PEM 运行参数放在镜像名前，合并已有同类选项。','Prepare each bridge on its respective host. If a bridge already exists, use docker network inspect to verify its driver, subnet, gateway and internal mode. Put the PEM options before the image and merge any corresponding existing options.'))}
+    ${configBlock(tr('PEM 管理后台 · 创建管理网桥','PEM Admin · Create admin bridge'),'dockerAdminBridge')}
+    ${configBlock(tr('采集器 · 创建采集网桥','Collector · Create collector bridge'),'dockerCollectorBridge')}
+    ${configBlock(tr('PEM 管理后台 · 运行参数','PEM Admin · Runtime options'),'listener')}
+    ${configBlock(tr('PEM 管理后台 · 容器启动后连接采集网桥','PEM Admin · Connect to collector bridge after starting the container'),'dockerConnect')}
     ${configBlock(tr('采集器 · 查看指纹','Collector · Fingerprint'),'dockerFingerprint')}
     ${configBlock(tr('采集器 · 绑定后验证并运行','Collector · Verify and start after pairing'),'dockerRun')}</details>
     <details><summary>${tr('非容器部署 · systemd','Native deployment · systemd')}</summary>
@@ -698,17 +709,43 @@ function preferencesPage(view){
   });
   syncUpdated();
 }
+const collectorIPv4=x=>/^(?:\d{1,3}\.){3}\d{1,3}$/.test(x)&&x.split('.').every(n=>String(Number(n))===n&&Number(n)<=255)&&x!=='0.0.0.0';
+const collectorAddress=ip=>ip.split('.').reduce((v,n)=>v*256+Number(n),0);
+const collectorIP=address=>[24,16,8,0].map(shift=>(address>>>shift)&255).join('.');
+function collectorCIDR(value){
+  const match=/^([0-9.]+)\/([89]|[12]\d|30)$/.exec(value);
+  if(!match||!collectorIPv4(match[1]))return null;
+  const start=collectorAddress(match[1]),size=2**(32-Number(match[2]));
+  return {start,end:start+size,aligned:start%size===0};
+}
+function collectorBridgeSubnet(admin,reportHost){
+  const pools=['172.16.0.0/12','10.0.0.0/8','192.168.0.0/16'].map(collectorCIDR);
+  const local=admin?.aligned?pools.find(pool=>pool.start<=admin.start&&admin.end<=pool.end):null;
+  const report=collectorIPv4(reportHost)?collectorAddress(reportHost):null;
+  const occupied=[admin?.aligned?admin:null,report===null?null:{start:report,end:report+1}].filter(Boolean);
+  const align=n=>Math.ceil(n/256)*256;
+  for(const pool of [local,...pools.filter(pool=>pool!==local)].filter(Boolean)){
+    const next=pool===local?align(admin.start)+(pool.end-pool.start>65536?65536:256):pool===pools[0]?collectorAddress('172.28.0.0'):pool.start;
+    const preferred=next<pool.end?next:pool.start;
+    for(const [from,to] of [[preferred,pool.end],[pool.start,preferred]]){
+      for(let start=from;start<to;){
+        const conflict=occupied.find(range=>start<range.end&&range.start<start+256);
+        if(!conflict)return `${collectorIP(start)}/24`;
+        start=align(conflict.end);
+      }
+    }
+  }
+}
 function collectorDocker(d,site){
-  const ipv4=x=>/^(?:\d{1,3}\.){3}\d{1,3}$/.test(x)&&x.split('.').every(n=>String(Number(n))===n&&Number(n)<=255)&&x!=='0.0.0.0';
   const same=d.layout==='same',https=d.transport==='https',internal=same&&!https;
-  const {service,managerService:manager,network,image,certDir:dir,tlsDir,dataDir,path}=d;
+  const {service,managerService:manager,network,collectorNetwork,image,certDir:dir,tlsDir,dataDir,path}=d;
   const web=d.webHost.toLowerCase();
   const webPort=Number(d.webPort),webInternal=Number(d.webInternal),webPublic=Number(d.webPublic);
   const shared=https&&d.endpoint==='shared';
   const host=shared?web:(d.host||'').toLowerCase();
   const port=Number(d.port),published=Number(d.published),external=shared?webPublic:internal?port:Number(d.external);
   const dns=x=>x.length<=253&&x.includes('.')&&!/^[\d.]+$/.test(x)&&x.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s));
-  const nonLoopback=x=>ipv4(x)&&!x.startsWith('127.');
+  const nonLoopback=x=>collectorIPv4(x)&&!x.startsWith('127.');
   const pathError=x=>{
     if(!x?.startsWith('/')&&!x?.startsWith('./'))return tr('目录路径须以 / 或 ./ 开头。','The directory path must start with / or ./.');
     if(x.endsWith('/'))return tr('请填写目录并去掉结尾的斜杠。','Enter a directory and remove the trailing slash.');
@@ -727,7 +764,8 @@ function collectorDocker(d,site){
   option('mounts',['all','logs','root'],tr('日志、队列与隔离区子目录','Log, queue and quarantine subdirectories'));
   option('restart',['always','unless-stopped','on-failure','no'],'unless-stopped');
   if(!/^(?:default|[a-f0-9]{16})$/.test(site))invalid('site',tr('当前站点标识无效，请重新选择邮局。','The current site ID is invalid. Select the mail server again.'),'default');
-  const names=[['managerService',60,'PosteEmailManager'],['service',60,'PEM-Collector'],['managerContainer',64,'pem'],['container',64,'collector'],['network',60,'pem']];
+  const collectorNetworkExample=network==='pem-collector'?'pem-collector-net':'pem-collector';
+  const names=[['managerService',60,'PosteEmailManager'],['service',60,'PEM-Collector'],['managerContainer',64,'pem'],['container',64,'collector'],['network',60,'pem'],['collectorNetwork',60,collectorNetworkExample]];
   for(const [field,max,example] of names){
     if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(d[field])||!d[field]||d[field].length>max)invalid(field,tr(`须以字母或数字开头，最多 ${max} 个字符；仅可用字母、数字、点、下划线和连字符。`,`Start with a letter or digit. Use up to ${max} letters, digits, dots, underscores or hyphens.`),example);
   }
@@ -738,7 +776,10 @@ function collectorDocker(d,site){
   };
   distinctNames('managerService','service',tr('管理后台与采集器的服务名不能相同。','The admin and collector service names must differ.'),'PosteEmailManager','PEM-Collector');
   distinctNames('managerContainer','container',tr('管理后台与采集器的容器名不能相同。','The admin and collector container names must differ.'),'pem','collector');
-  if(['default','host','bridge','none'].includes(network))invalid('network',tr('此名称保留给 Docker 网络，请另取网桥名。','This name is reserved for Docker networking. Choose a different bridge name.'),'pem');
+  for(const [field,example] of [['network','pem'],['collectorNetwork',collectorNetworkExample]]){
+    if(['default','host','bridge','none','ingress','docker_gwbridge'].includes(d[field]?.toLowerCase()))invalid(field,tr('此名称保留给 Docker 网络，请另取网桥名。','This name is reserved for Docker networking. Choose a different bridge name.'),example);
+  }
+  if(network?.toLowerCase()===collectorNetwork?.toLowerCase())invalid('collectorNetwork',tr('采集器与管理后台的网桥名称不能相同。','The collector and admin bridge names must differ.'),collectorNetworkExample);
   const validImage=x=>x.length<=240&&/^(?:[a-z0-9][a-z0-9.-]*(?::\d+)?\/)?[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*(?::[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|@sha256:[a-fA-F0-9]{64})$/.test(x);
   if(!validImage(image)){
     const example=typeof PEM_IMAGE==='string'&&validImage(PEM_IMAGE)?PEM_IMAGE:'posteemailmanager:latest';
@@ -779,6 +820,7 @@ function collectorDocker(d,site){
     else if(!nonLoopback(host))invalid('host',tr('异机直连须填写可达的域名或非回环 IPv4 地址，不含协议或端口。','Enter a reachable domain or non-loopback IPv4 address for remote mTLS, without a scheme or port.'),'10.0.0.10');
   }
   if(https&&!shared&&host===web)invalid('host',tr('独立上报域名必须与管理后台域名不同。','The dedicated reporting domain must differ from the admin domain.'),web==='collector.example.com'?'reports.example.com':'collector.example.com');
+  if(internal&&[service,d.container].some(name=>name?.toLowerCase()===host))invalid('host',tr('同机 mTLS 上报别名不能与采集器的服务名或容器名相同。','The same-host mTLS reporting alias must differ from the collector service and container names.'),'reports.pem.internal');
   if(!same&&!https&&!nonLoopback(d.bind))invalid('bind',tr('请输入后台主机的实际 IPv4 地址，不能用回环地址或 0.0.0.0。','Enter the admin host’s actual IPv4 address. Loopback and 0.0.0.0 are invalid.'),'10.0.0.10');
   const reportPort=https?8791:8790;
   const ports={
@@ -801,14 +843,22 @@ function collectorDocker(d,site){
   differentPorts('webInternal','port');differentPorts('webPublic','webPort');
   differentPorts('published','webPort');differentPorts('published','webPublic');
   if(https&&!shared){differentPorts('external','webPort');differentPorts('external','published');}
-  const {policyDir,subnet,gateway}=d;
-  const address=x=>x.split('.').reduce((v,n)=>v*256+Number(n),0);
-  const [ip,bits]=subnet.split('/'),block=2**(32-Number(bits));
-  if(!/^([0-9.]+)\/(?:[89]|[12]\d|30)$/.test(subnet)||!ipv4(ip))invalid('subnet',tr('请输入 IPv4 子网，前缀长度为 /8–/30。','Enter an IPv4 subnet with a prefix length from /8 to /30.'),'172.27.0.0/24');
-  else if(address(ip)%block)invalid('subnet',tr('请填子网的起始网络地址。','Enter the starting network address of the subnet.'),'172.27.0.0/24');
-  const gatewayExample=errors.subnet?'172.27.0.1':[24,16,8,0].map(shift=>(address(ip)+1>>>shift)&255).join('.');
-  if(!ipv4(gateway))invalid('gateway',tr('请输入有效的 IPv4 地址。','Enter a valid IPv4 address.'),gatewayExample);
-  else if(!errors.subnet&&(address(gateway)<=address(ip)||address(gateway)>=address(ip)+block-1))invalid('gateway',tr('网关须是所填子网内的可用主机地址。','The gateway must be a usable host address in the configured subnet.'),gatewayExample);
+  const {policyDir,subnet,gateway,collectorSubnet,collectorGateway}=d;
+  const remoteReport=!same&&!https?host:'';
+  const adminCIDR=collectorCIDR(subnet),senderCIDR=collectorCIDR(collectorSubnet);
+  const senderExample=collectorBridgeSubnet(adminCIDR,remoteReport);
+  const checkBridge=(subnetField,gatewayField,cidr,example)=>{
+    if(!cidr)invalid(subnetField,tr('请输入 IPv4 子网，前缀长度为 /8–/30。','Enter an IPv4 subnet with a prefix length from /8 to /30.'),example);
+    else if(!cidr.aligned)invalid(subnetField,tr('请填子网的起始网络地址。','Enter the starting network address of the subnet.'),example);
+    const ip=d[gatewayField],gatewayExample=collectorIP((cidr?.aligned?cidr:collectorCIDR(example)).start+1);
+    if(!collectorIPv4(ip))invalid(gatewayField,tr('请输入有效的 IPv4 地址。','Enter a valid IPv4 address.'),gatewayExample);
+    else if(cidr?.aligned&&(collectorAddress(ip)<=cidr.start||collectorAddress(ip)>=cidr.end-1))invalid(gatewayField,tr('网关须是所填子网内的可用主机地址。','The gateway must be a usable host address in the configured subnet.'),gatewayExample);
+  };
+  checkBridge('subnet','gateway',adminCIDR,'172.27.0.0/24');
+  checkBridge('collectorSubnet','collectorGateway',senderCIDR,senderExample);
+  if(internal&&senderCIDR?.aligned&&senderCIDR.end-senderCIDR.start<8)invalid('collectorSubnet',tr('同机 mTLS 的采集器网桥须容纳管理后台和采集器，请使用 /29 或更大的子网。','The same-host mTLS bridge needs addresses for both services. Use a /29 or larger subnet.'),senderExample);
+  if(adminCIDR?.aligned&&senderCIDR?.aligned&&adminCIDR.start<senderCIDR.end&&senderCIDR.start<adminCIDR.end)invalid('collectorSubnet',tr(`采集器子网不能与管理后台子网 ${subnet} 重叠。`,`The collector subnet must not overlap the admin subnet ${subnet}.`),senderExample);
+  if(senderCIDR?.aligned&&collectorIPv4(remoteReport)&&collectorAddress(remoteReport)>=senderCIDR.start&&collectorAddress(remoteReport)<senderCIDR.end)invalid('collectorSubnet',tr(`上报地址 ${remoteReport} 落在采集器网桥子网内，请更换子网。`,`Reporting address ${remoteReport} is inside the collector bridge subnet. Choose a different subnet.`),senderExample);
   if(Object.keys(errors).length)return {errors};
   const tls='/etc/pem-collector',server=tlsDir+'/server';
   const folders=['log/auth','log/delivery'];
@@ -819,7 +869,8 @@ function collectorDocker(d,site){
   const addressPort=(name,n)=>n===443?name:`${name}:${n}`;
   const webSite=addressPort(web,webPublic),reportSite=addressPort(host,external);
   const origin=`https://${webSite}`,destination=`https://${reportSite}`;
-  const publish=`${https?'127.0.0.1':d.bind}:${published}:${port}`;
+  const webPublish=`127.0.0.1:${webPort}:${webInternal}`,publish=`${https?'127.0.0.1':d.bind}:${published}:${port}`;
+  const webEnv={PEM_ORIGIN:origin,PEM_BIND:'0.0.0.0',PEM_PORT:webInternal};
   const receiver=https?{
     PEM_COLLECTOR_HTTPS_HOST:host,PEM_COLLECTOR_HTTPS_BIND:'0.0.0.0',PEM_COLLECTOR_HTTPS_PORT:port
   }:{PEM_COLLECTOR_BIND:'0.0.0.0',PEM_COLLECTOR_PORT:port,PEM_COLLECTOR_CA:tls+'/ca.pem',PEM_COLLECTOR_CERT:tls+'/server.pem',PEM_COLLECTOR_KEY:tls+'/server.key'};
@@ -840,16 +891,18 @@ function collectorDocker(d,site){
       driver: local
       options:
         max-size: "${+d.logSize}m"
-        max-file: "${+d.logCount}"${collector&&!internal?'':`
+        max-file: "${+d.logCount}"
     networks:
-      '${network}':${!collector&&internal?`\n        aliases: ["${host}"]`:' {}'}`}`;
+      '${collector?collectorNetwork:network}': {}${!collector&&internal?`
+      '${collectorNetwork}':
+        aliases: ["${host}"]`:''}`;
   const managerYaml=`${base(manager,d.managerContainer)}
     environment:
-${env({PEM_ORIGIN:origin,PEM_BIND:'0.0.0.0',PEM_PORT:webInternal,PEM_DATA:'/var/lib/posteemailmanager',PEM_ACCESS_FILE:'/etc/pem/access.json'})}
+${env({...webEnv,PEM_DATA:'/var/lib/posteemailmanager',PEM_ACCESS_FILE:'/etc/pem/access.json'})}
       # ${tr('管理后台上报接口','Push listener')}
 ${env(receiver)}
     ports:
-      - "127.0.0.1:${webPort}:${webInternal}"${internal?'':`\n      - "${publish}"`}
+      - "${webPublish}"${internal?'':`\n      - "${publish}"`}
     volumes:
 ${bind([policyDir,'/etc/pem'])}
 ${bind([dataDir,'/var/lib/posteemailmanager',false])}${https?'':'\n'+bind([server,tls])}`;
@@ -858,17 +911,20 @@ ${bind([dataDir,'/var/lib/posteemailmanager',false])}${https?'':'\n'+bind([serve
 ${env(sender)}
     volumes:
 ${volumes.map(bind).join('\n')}`;
-  const file=(...entries)=>`services:
-${entries.join('\n\n')}
-
-networks:
-  '${network}':
-    name: '${network}'
-    driver: bridge
+  const bridge=(name,range,ip,isolated=false)=>`  '${name}':
+    name: '${name}'
+    driver: bridge${isolated?'\n    internal: true':''}
     ipam:
       config:
-        - subnet: ${subnet}
-          gateway: ${gateway}`;
+        - subnet: ${range}
+          gateway: ${ip}`;
+  const adminBridge=bridge(network,subnet,gateway),senderBridge=bridge(collectorNetwork,collectorSubnet,collectorGateway,internal);
+  const file=(services,networks)=>`services:
+${services.join('\n\n')}
+
+networks:
+${networks.join('\n')}`;
+  const createBridge=(name,range,ip,isolated=false)=>`docker network create --driver bridge${isolated?' --internal':''} --subnet ${range} --gateway ${ip} ${name}`;
   const files=https?['client.pem','client.key']:['ca.pem','client.pem','client.key'];
   const keyPaths=files.map(k=>`'${dir}/${k}'`);
   const preflight=[...keyPaths.map(k=>`test -f ${k}`),...dataVolumes.map(([src])=>`test -d '${src}'`)].join(' && ');
@@ -878,13 +934,12 @@ networks:
   const mount=([src,dst])=>`-v ${source(src)}:${dst}:ro`;
   const flags='docker run --user 10001:10001 --read-only --cap-drop=ALL --security-opt=no-new-privileges';
   const vars=obj=>Object.entries(obj).map(([k,v])=>`-e ${k}=${v}`).join(' ');
-  const args=`${internal?'--network '+network+' ':''}${volumes.map(mount).join(' ')} ${vars(sender)} ${image} collector`;
+  const args=`--network ${collectorNetwork} ${volumes.map(mount).join(' ')} ${vars(sender)} ${image} collector`;
   const dc='docker compose -f docker-compose.yml',compose=`${dc} run --rm --no-deps ${service} collector`;
   const keys=keyPaths.join(' ');
   const reportRoute=`    handle /pem-collector/v1/* {
         reverse_proxy 127.0.0.1:${published} {
             header_up Host ${host}
-            header_up X-Forwarded-For {remote_host}
             header_up -Cookie
             header_up -Authorization
             header_down -Set-Cookie
@@ -893,7 +948,6 @@ networks:
   const caddy=`${webSite} {
 ${shared?reportRoute+'\n':''}    handle {
         reverse_proxy 127.0.0.1:${webPort} {
-            header_up Host ${webSite}
             header_up X-Forwarded-For {remote_host}
         }
     }
@@ -912,12 +966,15 @@ ${flags} --rm --network none -v ${source(tlsDir)}:/out:rw ${image} python collec
     permissions:`chown 10001:10001 '${dir}' ${keys} &&
 chmod 700 '${dir}' && chmod 600 ${keys} &&
 ls -ld ${dataVolumes.map(([src])=>`'${src}'`).join(' ')}`,
-    manager:same?file(managerYaml,collectorYaml):file(managerYaml),
+    manager:same?file([managerYaml,collectorYaml],[adminBridge,senderBridge]):file([managerYaml],[adminBridge]),
     managerUp:`${managerPaths.join(' && ')} &&\n${dc} config -q && ${dc} up -d --no-deps ${manager}`,
-    mail:same?'':`services:\n${collectorYaml}`,
+    mail:same?'':file([collectorYaml],[senderBridge]),
     fingerprint:`${preflight} &&\n${dc} config -q && ${compose} --fingerprint`,
     run:`${preflight} &&\n${compose} --once && ${dc} up -d --no-deps ${service}`,
-    listener:`${internal?'--network '+network+' --network-alias '+host:'-p '+publish} ${https?'':mount([server,tls])} ${vars(receiver)}`,
+    dockerAdminBridge:createBridge(network,subnet,gateway),
+    dockerCollectorBridge:createBridge(collectorNetwork,collectorSubnet,collectorGateway,internal),
+    listener:[`--name ${d.managerContainer} --network ${network} -p ${webPublish}`,internal?'':`-p ${publish}`,https?'':mount([server,tls]),vars({...webEnv,...receiver})].filter(Boolean).join(' '),
+    dockerConnect:internal?`docker network connect --alias ${host} ${collectorNetwork} ${d.managerContainer}`:'',
     dockerFingerprint:`test -f '${dir}/client.pem' &&\n${flags} --rm --network none ${mount([dir,tls])} ${image} collector --fingerprint`,
     dockerRun:`${preflight} &&\n${flags} --rm ${args} --once && ${flags} -d --restart ${d.restart} --name ${d.container} ${args}`
   };
@@ -949,7 +1006,7 @@ function bindCollector(){
     };
     row.append(save);
   }
-  const {host,bind,layout,transport,endpoint,port,external,published,webHost,webPublic,webPort,tlsDir,certDir,policyDir,gateway}=generator.elements;
+  const {host,bind,layout,transport,endpoint,port,external,published,webHost,webPublic,webPort,tlsDir,certDir,policyDir,network,subnet,gateway,collectorNetwork,collectorSubnet,collectorGateway}=generator.elements;
   const overrides=new Map();
   const errorSummary=generator.querySelector('#collectorInvalid'),errorStatus=errorSummary.querySelector('p'),errorList=errorSummary.querySelector('ul');
   const fields=[...generator.querySelectorAll('input[name],select[name]')].map(field=>{
@@ -1028,16 +1085,25 @@ function bindCollector(){
       field.disabled=hidden;field.closest('label').hidden=hidden;
     }
     generator.querySelector('#collectorEndpoint').hidden=shared;
+    const adminCIDR=collectorCIDR(subnet.value);
+    follow(gateway,adminCIDR?.aligned?collectorIP(adminCIDR.start+1):'172.27.0.1','network');
+    const networkBase=/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(network.value)?`${network.value.slice(0,50)}-collector`:'pem-collector';
+    follow(collectorNetwork,networkBase===network.value?'pem-collector-net':networkBase,'network');
+    const autoSubnet=collectorBridgeSubnet(adminCIDR,!same&&!https?host.value:'');
+    follow(collectorSubnet,autoSubnet,'network');
+    const senderCIDR=collectorCIDR(collectorSubnet.value);
+    follow(collectorGateway,collectorIP((senderCIDR?.aligned?senderCIDR:collectorCIDR(autoSubnet)).start+1),'network');
     const issued=`${tlsDir.value}/${state.site}`;
     follow(certDir,same?issued:`./collector-${state.site}`,layout.value);
     generator.querySelector('[data-config=mail]').parentElement.hidden=same;
+    generator.querySelector('[data-config=dockerConnect]').parentElement.hidden=!internal;
     generator.querySelector('[data-config=manager]').parentElement.querySelector('strong').textContent=same?tr('两方共用 · docker-compose.yml','Both services · docker-compose.yml'):tr('PEM 管理后台 · docker-compose.yml','PEM Admin · docker-compose.yml');
     const files=https?'client.pem、client.key':'ca.pem、client.pem、client.key';
     generator.querySelector('#collectorTransfer').textContent=(same&&issued===certDir.value?tr(`直接挂载 ${issued}。`,`Mount ${issued} directly. `):tr(`将 ${issued} 下的 ${files} 安全复制到采集器的 ${certDir.value}。`,`Securely copy ${files.replaceAll('、',', ')} from ${issued} to ${certDir.value} on the collector. `))+tr('仅在管理后台主机保留 server，离线保管 ca.key。','Keep server on the admin host and ca.key offline.');
-    generator.querySelector('#collectorPolicy').textContent=tr(`准备 ${policyDir.value}/access.json，核对可信代理与实际回源地址（桥接网关 ${gateway.value}）。`,`Prepare ${policyDir.value}/access.json. Verify the trusted proxy against the upstream source IP (bridge gateway ${gateway.value}).`);
+    generator.querySelector('#collectorPolicy').textContent=tr(`在 ${policyDir.value}/access.json 的 trusted_proxies 中仅填写实际反代来源（如 ${gateway.value}/32）。使用下方 Caddy 配置时，PEM 会校验 Cloudflare 节点后读取访客 IP。`,`In ${policyDir.value}/access.json, limit trusted_proxies to the actual proxy source (e.g. ${gateway.value}/32). With the Caddy configuration below, PEM verifies the Cloudflare edge before reading the visitor IP.`);
     generator.querySelector('#collectorNative').textContent=(https?tr('按第 4 步配置 Caddy。','Configure Caddy as in step 4. '):tr('将 server 下的 ca.pem、server.pem、server.key 放到下方路径，私钥仅 posteemailmanager 可读（0600）。','Place ca.pem, server.pem and server.key from server at the paths below. Restrict the key to posteemailmanager (0600). '))+tr('合并配置后执行 systemctl restart posteemailmanager。','Merge settings and run systemctl restart posteemailmanager.');
     const webRoute=`${webHost.value}:${webPublic.value} → 127.0.0.1:${webPort.value}`;
-    const reportRoute=https?`${host.value}:${external.value}/pem-collector/v1/* → 127.0.0.1:${published.value}`:internal?tr(`${host.value}:${port.value}（桥接网络，docker run 需预建网络，原生部署将别名解析到 127.0.0.1）`,`${host.value}:${port.value} (bridge, pre-create for docker run, resolve to 127.0.0.1 for native installs)`):`${host.value}:${external.value} → ${bind.value}:${published.value}`;
+    const reportRoute=https?`${host.value}:${external.value}/pem-collector/v1/* → 127.0.0.1:${published.value}`:internal?tr(`${host.value}:${port.value}（内部网桥 ${collectorNetwork.value}；docker run 按下方命令挂接 PEM，原生部署将别名解析到 127.0.0.1）`,`${host.value}:${port.value} (internal bridge ${collectorNetwork.value}; attach PEM using the docker run steps below, or resolve the alias to 127.0.0.1 for native installs)`):`${host.value}:${external.value} → ${bind.value}:${published.value}`;
     generator.querySelector('#collectorRoute').textContent=tr(`网页 · ${webRoute}\n上报 · ${reportRoute}`,`Web · ${webRoute}\nReports · ${reportRoute}`);
   }
   function updateGenerator(event){
@@ -1056,6 +1122,10 @@ function bindCollector(){
     }
     return first;
   }
+  generator.querySelector('[data-op=collectorAutoNetwork]').onclick=()=>{
+    for(const field of [collectorNetwork,collectorSubnet,collectorGateway])overrides.delete(`network:${field.name}`);
+    updateGenerator();
+  };
   generator.addEventListener('input',updateGenerator);
   generator.addEventListener('change',updateGenerator);
   generator.onsubmit=e=>{
