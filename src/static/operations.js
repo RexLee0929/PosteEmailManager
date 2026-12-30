@@ -1447,16 +1447,24 @@ function smtpCard(row,index,kind){
   const info=kind==='manual'?`${tr('优先级','Priority')} ${a} · ${tr('命中','Hits')} ${b} · ${tr('上次','Last hit')} ${posteNativeTime(c)}`:
     kind==='auto'?`${tr('命中','Hits')} ${a} · ${tr('上次','Last hit')} ${posteNativeTime(b)} · ${tr('到期','Expires')} ${posteNativeTime(c)}`:
     `${tr('连接','Connections')} ${a} · ${tr('良好','Good')} ${b} · ${tr('异常','Bad')} ${c} · ${tr('到期','Expires')} ${posteNativeTime(d)}`;
-  return `<article class="op-card" data-index="${index}"><div><div class="row"><strong>${esc(ip)}</strong>${kind==='manual'?stamp(smtpModes()[row.mode]||tr('未知','Unknown'),row.mode==='0'?'critical':row.mode==='1'?'ok':'neutral'):''}</div><small>${esc(info)}</small>${kind==='karma'?'':`<div>${esc(d)}</div>`}</div><div class="row">${kind==='manual'?opButton(tr('编辑','Edit'),'edit'):''}${kind==='karma'?'':opButton(tr('移除','Remove'),'remove','danger')}</div></article>`;
+  const actions=state.readOnly?'':kind==='karma'?
+    opButton(tr('加入 SMTP 黑名单','Add to SMTP blocklist'),'blockIP')+opButton(tr('加入 SMTP 白名单','Add to SMTP allowlist'),'allowIP')+opButton(tr('删除','Delete'),'remove','danger'):
+    (kind==='manual'?opButton(tr('编辑','Edit'),'edit'):'')+opButton(tr('移除','Remove'),'remove','danger');
+  return `<article class="op-card" data-index="${index}"><div><div class="row"><strong>${esc(ip)}</strong>${kind==='manual'?stamp(smtpModes()[row.mode]||tr('未知','Unknown'),row.mode==='0'?'critical':row.mode==='1'?'ok':'neutral'):''}</div><small>${esc(info)}</small>${kind==='karma'?'':`<div>${esc(d)}</div>`}</div>${actions?`<div class="row">${actions}</div>`:''}</article>`;
 }
-function listEditor(row,save){
-  const [ident='',priority='100',,,comment='']=row?.cells||[];
-  modal(row?tr('编辑 SMTP 名单','Edit SMTP list entry'):tr('新增 SMTP 名单','Add SMTP list entry'),`<form id="smtpEdit">${opField(tr('IP、网段或 AS 编号','IP address, subnet or AS number'),'identifier',ident,`required maxlength="80" ${row?'readonly':''}`)}
-  ${choose(tr('连接策略','Connection policy'),'mode',Object.entries(smtpModes()),row?.mode||'0')}${opField(tr('优先级','Priority'),'priority',priority,'required min="0" max="99999"','number')}${opField(tr('备注','Comment'),'comment',comment,'maxlength="200"')}
+function listEditor(row,save,{ip='',mode='0',current=()=>true}={}){
+  const exact=ip?`${ip}/${ip.includes(':')?128:32}`:'';
+  const [ident=exact,priority='100',,,comment='']=row?.cells||[];
+  const modes=Object.entries(smtpModes()).filter(([value])=>!ip||value!=='2');
+  modal(row?tr('编辑 SMTP 名单','Edit SMTP list entry'):tr('新增 SMTP 名单','Add SMTP list entry'),`<form id="smtpEdit">${opField(ip?tr('IP 地址','IP address'):tr('IP、网段或 AS 编号','IP address, subnet or AS number'),'identifier',ident,`required maxlength="80" ${row||ip?'readonly':''}`)}
+  ${choose(tr('连接策略','Connection policy'),'mode',modes,row?.mode||mode)}${opField(tr('优先级','Priority'),'priority',priority,'required min="0" max="99999"','number')}${opField(tr('描述','Description'),'comment',comment,'maxlength="200"')}
+  ${ip?hint(tr('此设置仅适用于 Poste.io 的 SMTP 连接。','This setting applies to Poste.io SMTP connections.')):''}
   ${hint(tr('黑名单拒收连接；中立防止自动封禁；白名单会跳过邮局的部分安全检查，仅用于可信来源。','Blocklisted sources cannot connect. Neutral entries prevent automatic bans. Allowlisted sources bypass some mail server security checks. Only allowlist trusted sources.'))}${submit(tr('保存名单','Save entry'))}</form>`);
-  handleForm($('#smtpEdit'),async d=>{
+  handleForm($('#smtpEdit'),async (d,form)=>{
     if(d.mode==='1'&&!await ask(tr(`确认将 ${d.identifier} 设为可信 SMTP 来源？`,`Trust ${d.identifier} as an SMTP source?`)))return;
-    await save({...d,priority:Number(d.priority)});dialog.close();
+    if(!form.isConnected||!dialog.open||!current()||state.readOnly)return;
+    await save({...d,priority:Number(d.priority)});
+    if(form.isConnected&&dialog.open)dialog.close();
   });
 }
 async function operationsPage(view){
@@ -1527,7 +1535,9 @@ async function operationsPage(view){
     if(k==='quarantine'&&!state.collectorEnabled){
       tools.innerHTML=collectorNotice();out.replaceChildren();out.removeAttribute('aria-busy');return;
     }
-    const entry=read(k,p,refresh);
+    refresh=refresh||p.refresh;
+    p.refresh=false;
+    const entry=read(k,p,!!refresh);
     if(entry.pending){
       tools.innerHTML=`<div class="between"><h3>${esc(opKinds[k])}</h3></div>`;
       out.setAttribute('aria-busy','true');
@@ -1587,10 +1597,23 @@ async function operationsPage(view){
       if(k==='deliveryLookup'){const id=row.uid||row.file;return openDeliveryLog(id.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.\d+)?/i)?.[0]||id);}
       if(k==='preview')return await showMessage(row,current);
       const target={...params(selected,p),sourcePage:row?.sourcePage,sourceType:row?.sourceType};
-      if(k==='edit'||k==='add')return listEditor(row,d=>change('smtp-list',{...target,...d,action:'save'}));
+      if(k==='edit'||k==='add')return listEditor(row,d=>change('smtp-list',{...target,...d,action:'save'}),{current});
+      if(selected==='karma'&&(k==='blockIP'||k==='allowIP')){
+        if(state.readOnly||!row)return;
+        const ip=row.cells[0];
+        return listEditor(null,async d=>{
+          try{await api('smtp-list',{...target,...d,action:'add',identifier:ip});}
+          finally{panes.manual.reads.clear();panes.manual.refresh=true;}
+          if(visible())notify(tr('已加入 SMTP 名单。','Added to the SMTP list.'));
+        },{ip,mode:k==='allowIP'?'1':'0',current});
+      }
       if(k==='remove'){
-        if(!await ask(tr(`确认移除 SMTP 名单项 ${row.cells[0]}？`,`Remove SMTP list entry ${row.cells[0]}?`))||!current())return;
-        return await change('smtp-list',{...target,action:'remove',identifier:row.cells[0]});
+        if(state.readOnly||!row)return;
+        const ip=row.cells[0],karma=selected==='karma';
+        const message=karma?tr(`确认删除 IP ${ip} 的 SMTP 信誉记录？`,`Delete the SMTP reputation record for ${ip}?`):
+          tr(`确认移除 SMTP 名单项 ${ip}？`,`Remove SMTP list entry ${ip}?`);
+        if(!await ask(message)||!current())return;
+        return await change('smtp-list',{...target,action:'remove',identifier:ip,...karma?{confirm:true}:{}});
       }
       const actions=mailActions();
       if(Object.hasOwn(actions,k)){

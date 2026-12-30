@@ -107,9 +107,13 @@ def _record_failure(kind, scope, error):
 def changing(kind):
     with _lock(kind):
         scope = _scope(kind)
-        def invalidate():
+        def invalidate(*, removed=None):
             with _database() as db:
                 db.execute('UPDATE control_sync SET dirty=1 WHERE kind=? AND scope=?', (kind, scope))
+                if removed is not None:
+                    key = digest(json.dumps(removed.casefold()))
+                    db.execute('''DELETE FROM controls WHERE kind=? AND id=? AND EXISTS (
+                        SELECT 1 FROM control_sync WHERE kind=? AND scope=?)''', (kind, key, kind, scope))
         try:
             yield invalidate
         except Problem as exc:

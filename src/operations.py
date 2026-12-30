@@ -462,6 +462,66 @@ def control_rows(web, kind):
     raise operations_cache.control_error('limit')
 
 
+def _find_karma(web, identifier):
+    identity = _list_identity(identifier, 'karma')
+    source, last = 'path', 1
+    stop = time.monotonic() + _LIST_SECONDS
+    for page in range(1, _LIST_PAGES + 1):
+        if time.monotonic() >= stop:
+            break
+        batch, html = list_page(web, 'karma', page, query=identifier, source=source)
+        last = max(last, batch['last'])
+        for row in batch['items']:
+            native = row['cells'][0]
+            if _list_identity(native, 'karma') == identity:
+                return native, html
+        source = batch['nextSource']
+        if not source:
+            if page < last:
+                raise operations_cache.control_error('pagination')
+            return None
+        if not batch['items']:
+            raise operations_cache.control_error('pagination')
+    raise operations_cache.control_error('limit')
+
+
+def _remove_karma(web, identifier, invalidate):
+    record = _find_karma(web, identifier)
+    if not record:
+        invalidate(removed=identifier)
+        return
+    native, html = record
+    link = admin_link(html.select_one('#result') or html, f'/admin/karma/{native}/delete')
+    invalidate()
+    web.request(link, redirect=True)
+    if _find_karma(web, identifier):
+        raise Problem(tr('邮局未确认删除信誉记录，请刷新核对。', 'Poste.io did not confirm removal of the reputation record. Refresh to verify.'), 409)
+    invalidate(removed=identifier)
+    audit('删除 SMTP 信誉记录', native)
+
+
+def _manual_entry(web, identifier):
+    rows, _ = control_rows(web, 'manual')
+    return next((row for row in rows if _list_identity(row['cells'][0], 'manual') == identifier), None)
+
+
+def _add_karma_to_smtp(web, identifier, mode, comment, priority, invalidate):
+    ident = network(identifier)
+    form = web.request('/admin/blacklist/edit').select_one('form[action="/admin/blacklist/update"][method=post]')
+    if not form:
+        raise operations_cache.control_error('format')
+    data = dict(identifier=ident, block=mode, comment=comment, priority=priority, _token=web.token(form))
+    if _manual_entry(web, ident):
+        raise Problem(tr('该 IP 已在 SMTP 名单中。请前往 SMTP 黑白名单查看或编辑现有条目。',
+                         'This IP already has an SMTP list entry. Open the SMTP blocklist and allowlist to view or edit it.'), 409)
+    invalidate()
+    web.request('/admin/blacklist/update', data, redirect=True)
+    entry = _manual_entry(web, ident)
+    if not entry or entry['mode'] != mode or entry['cells'][1] != str(priority) or entry['cells'][4] != comment:
+        raise Problem(tr('邮局未确认保存 SMTP 名单，请刷新核对。', 'Poste.io did not confirm the saved SMTP entry. Refresh to verify.'), 409)
+    audit('保存 SMTP 名单', ident + ' · ' + mode)
+
+
 def _list_remove_link(admin, html, kind, identifier):
     path = '/admin/' + LISTS[kind] + '/delete'
     try:
@@ -777,6 +837,28 @@ def register(app, poste, field, flag, fresh, lock):
         if action == 'list':
             size = page_size(g.body.get('size', 20))
             return operations_cache.page(kind, lambda: load_controls(poste, kind), page, size, query, refresh=flag('refresh'))
+        if kind == 'karma':
+            identifier = field('identifier', 80)
+            try:
+                _list_identity(identifier, kind)
+            except ValueError as exc:
+                raise Problem(tr('请填写有效的 IP 地址。', 'Enter a valid IP address.')) from exc
+            if action == 'remove':
+                if not flag('confirm'):
+                    raise Problem(tr('请确认删除信誉记录。', 'Confirm deletion of the reputation record.'))
+                fresh()
+                with operations_cache.changing(kind) as invalidate, Admin(poste(), controls=True) as web:
+                    _remove_karma(web, identifier, invalidate)
+            elif action == 'add':
+                mode, comment, priority = field('mode', 1), field('comment', 200), integer('priority', 0, 99999)
+                if mode not in ('0', '1'):
+                    raise Problem(tr('请选择 SMTP 黑名单或白名单。', 'Choose the SMTP blocklist or allowlist.'))
+                fresh()
+                with operations_cache.changing('manual') as invalidate, Admin(poste(), controls=True) as web:
+                    _add_karma_to_smtp(web, identifier, mode, comment, priority, invalidate)
+            else:
+                raise Problem('不支持的名单操作')
+            return dict(ok=True)
         fresh()
         with operations_cache.changing(kind) as invalidate, Admin(poste(), controls=True) as web:
             identifier = field('identifier', 80)
