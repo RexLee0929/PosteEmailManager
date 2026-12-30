@@ -1,52 +1,57 @@
-[手册首页](Home.md) › 升级与回退
+# 升级或回退 PEM
 
-# 从开发版或旧部署升级
+本文适用于从 1.0.0 或较早开发部署升级到 PEM 1.0.1。PEM 管理后台、WebMail 和采集器共用镜像分发，组件显示版本分别为 `1.0.1`、`1.0.0`、`1.0.0`。以同一正式发行镜像更新仍在用的组件，并记录实际镜像 ID，采集器显示 `1.0.0` 时也能核对来源。原生部署按 [Linux 原生安装与升级](Native-Install.md) 将新版本准备在独立目录，切换时沿用原服务配置和数据。
 
-原生服务请按 [Linux 原生安装与升级](Native-Install.md) 下载到新目录并保留旧环境。下文以 Docker Compose 为例。
+## 升级前检查版本和恢复点
 
-后台、WebMail 和采集器共用同一镜像。发布版本由 `src/release.py` 的 `VERSION` 定义，`IMAGE` 根据该值生成。生产部署建议使用固定标签并记录镜像 ID。`latest` 会随发布移动。
-
-## 1. 升级前记录现状
+在原管理 Compose 目录执行 Bash 命令。下面使用部署指南的服务名 `PosteEmailManager`、`PEM-Collector` 和容器名 `pem`、`collector`。仓库根 Compose 的管理服务名是 `manager`，按实际替换。
 
 ```bash
 docker exec pem python app.py status
 docker exec pem python app.py sites
 docker inspect --format '{{.Config.Image}} {{.Image}}' pem
+docker compose config --services
 ```
 
-在邮局机同样记录 `collector` 的镜像 ID。保存数据源、预览与详情授权、上报间隔、证书指纹、有效期和上次同步时间。按 [备份流程](Storage-and-Backup.md) 制作恢复点。使用原 Compose 目录与项目名，核对 `data`、`policy`、站点证书、数据库及原网络。若原网络由 Compose 自动命名，避免因为新模板的 `name: pem` 误建重复网段。
+在采集器主机也记录 `collector` 的镜像标签和 ID。记录站点数据源、间隔、预览和协议详情权限、证书指纹、有效期、最近上报、登录方式与当前访问 IP。保留原镜像及配置，按 [备份与恢复](Storage-and-Backup.md) 制作同一时点的恢复点。沿用原 Compose 目录和项目名，核对数据与策略挂载、数据库、证书和网桥归属；自动命名的旧网桥应继续沿用原定义，避免因复制新模板的 `name: pem` 创建重复网络。
 
-## 2. 将设置交给网页管理
+## 按兼容边界处理配置
 
-将两端 `image` 更新到同一个正式标签。已部署实例可直接在原 Compose 上删除以下键，也要检查 `env_file`、覆盖文件和 TOML。删除后需要重建对应容器。
+| 现有部署 | 升级时怎么做 |
+| --- | --- |
+| 通行密钥与登录策略 | 先保留原入口与备用设备；原「仅通行密钥」设置延续。需要使用四种网页模式时才移除 `PEM_PASSKEY_ONLY` 的服务器覆盖，重建或重启后在「设置 → 安全设置 → 访问策略」改「后台登录方式」。 |
+| `access.json` 与 Caddy | 旧三键策略可继续用。1.0.1 支持 `allow_lan` 和 `use_proxy_ip_header`。启用显式头前先让可信代理正确覆盖 `X-PEM-Client-IP`；完成后核对真实地址与诊断。旧版回退须恢复原三键策略和 `X-Forwarded-For` 路由，见 [安全与恢复](Security.md)。 |
+| SQLite、MySQL 和 Redis | 保留 `PEM_DATA` 及原外部连接配置。已有 MySQL 时，核对 PEM 账户可创建新增表并为已有表添加列。先完成升级并核对数据库，再独立安排 [MySQL 迁移](Storage-and-Backup.md)。已有 `mysql.pending` 时应先在原版本完成或取消排程。网页连接参数与新迁移标记需要 1.0.1；旧版依赖服务器配置。 |
+| 旧模板锁定采集设置 | 先记录有效值。要交给网页时，从管理端移除 `PEM_COLLECTOR_ENABLED`，从采集端移除 `PEM_COLLECTOR_INTERVAL`、`PEM_COLLECTOR_PREVIEW`、`PEM_COLLECTOR_DETAILS`，同时检查 `env_file`、覆盖文件和 TOML。保留监听、URL、站点 ID、证书路径、挂载和明确需要的锁定值。 |
 
-| 从哪里移除 | 移除的键 | 到哪里设置 |
-| --- | --- | --- |
-| 管理服务 | `PEM_COLLECTOR_ENABLED` | 设置 → 功能模块 → 采集器，启用后保存 |
-| 采集器 | `PEM_COLLECTOR_INTERVAL` | 当前邮局 → 数据源 → 主动推送 → 上报设置 |
-| 采集器 | `PEM_COLLECTOR_PREVIEW` | 同上，勾选隔离区与队列邮件预览，确认内容访问授权 |
-| 采集器 | `PEM_COLLECTOR_DETAILS` | 同上，勾选协议详情 |
+## 分阶段更新管理后台与采集器
 
-原先使用 **10 秒、预览开启、协议详情开启** 的实例，升级后按这三个值保存。预览默认关闭。`PEM_COLLECTOR_HTTPS_HOST`、监听端口、URL、站点 ID、证书路径和只读挂载负责建立连接，继续在部署端配置。
-
-## 3. 分阶段更新
-
-在线安装先在各自目录对对应服务执行 `docker compose pull 服务名`；离线安装在两台机器导入同一镜像归档。先更新管理机：
+1. 在对应 Compose 配置中固定镜像 `rexlee929/posteemailmanager:1.0.1`。在有环境替换的模板中确认 `PEM_IMAGE` 指向该标签。在线部署在两端原目录分别 `docker compose pull PosteEmailManager`、`docker compose pull PEM-Collector`；离线部署先校验同版镜像归档，再在运行主机用 `docker load -i` 导入。确认已获得新版镜像再进入停机窗口。
+2. 暂停采集上报、确认备份完成，从原管理目录更新后台。重建后应能登录，且 `status` 中数据库、站点数和模块状态符合预期。若出现初始化页或错误的数据库类型，先停服并核对实际挂载或连接。
 
 ```bash
-docker compose config -q && docker compose up -d --no-deps --force-recreate PosteEmailManager
+docker compose config -q &&
+  docker compose up -d --no-deps --force-recreate PosteEmailManager
 docker exec pem python app.py status
 ```
 
-登录管理后台，启用采集器模块，核对当前站点、配对指纹和监听状态。若旧客户端仍报告服务器锁定项，先重建采集器，再回网页保存策略。邮局机执行：
+3. 若采集开关已交给网页，进入「设置 → 功能模块」，保存采集器为启用，核对上报接口和站点配对。随后在各邮局机更新采集器。多站点先做一台，确认成功再继续。
 
 ```bash
-docker compose config -q && docker compose up -d --no-deps --force-recreate PEM-Collector
+docker compose config -q &&
+  docker compose up -d --no-deps --force-recreate PEM-Collector
 docker compose logs --tail 20 PEM-Collector
 ```
 
-从网页确认最近上报、上报间隔、目录权限及三组件版本。选择一台测试邮局，检查收发、事件筛选、管理审计、手动刷新和管控页。多站点按顺序逐个更新。若页面还显示旧脚本，先确认反代缓存策略，再强制刷新浏览器。
+4. 打开「配置数据源与证书配对 → 主动推送 · 上报设置」，按此前记录恢复间隔和授权。例如原来用 10 秒且开启预览、详情的实例，应显式保存这三个值，默认预览关闭。等下一次上报再核对。字段仍锁定时检查采集器环境与 TOML，并确认重建了预期服务。
+5. 在「监控面板」检查组件版本、最近上报和同步状态。Collector 若显示「随附版本」，需等站点的真实上报，再核对采集器主机的镜像 ID。分别用原管理员和测试员（如配置）登录，检查站点和角色；用测试邮箱收发，检查日志、管理审计和当前邮局的「立即同步」。页面脚本像旧版时，核对反代是否缓存静态资源，再强制刷新浏览器。
 
-## 4. 回退
+## 回退程序与数据
 
-出现连接、站点归属或数据异常时暂停写入，记录已发生的变更。停止新版采集器和后台，恢复原 Compose、原镜像和同一时间点的数据、密钥与数据库备份。先验证后台，再启动对应版本采集器。后台回退与 Poste.io 上已经执行的邮箱或邮件操作需要分别核对。
+PEM 1.0.1 会新增 `pem_users`，并为 `pem_logins` 和 `pem_passkeys` 加入账户归属字段。1.0.0 未实现多账户归属与权限隔离，不能将 1.0.1 的多账户库直接交给旧程序。旧程序只识别原先的通行密钥开关，不能完整执行新版登录方式，也不支持网页连接凭据和新版待迁移标记。
+
+1. 若升级后出现登录、站点归属或数据库异常，先暂停采集器和所有后台写入，保存故障日志及新版数据。核对升级后新增的账户、模板、配置与远端邮件操作，确定要保留或重新应用的写入。
+2. 在隔离环境恢复旧镜像或旧程序、旧 Compose/TOML、原 Caddy 和策略，以及升级前同一时点的 `PEM_DATA`、`master.key` 与外部数据库备份。使用原镜像和恢复点启动后台，检查数据库、管理员、站点、真实客户端 IP，确认后再恢复采集器和访问流量。若仍无法登录，保留恢复副本，按 [登录排查](Troubleshooting.md) 检查来源和认证配置。
+3. 分别核对 Poste.io 中已经执行的邮箱、Sieve 或邮件操作；回退 PEM 的数据库不会回退邮局写入。如果仅需将主库从 MySQL 恢复到 SQLite，按 [数据库切换恢复](Storage-and-Backup.md) 操作，先处理 MySQL 中的新增写入。
+
+[返回手册首页](Home.md) · [项目主页](https://github.com/RexLee0929/PosteEmailManager)

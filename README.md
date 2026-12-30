@@ -1,184 +1,124 @@
-<p align="center">
-  <img src="src/static/logo.svg" width="100" alt="PosteEmailManager 飞燕标志">
-</p>
+<p align="center"><img src="src/static/logo.svg" width="72" height="72" alt="PosteEmailManager 飞燕图标"></p>
 <h1 align="center">PosteEmailManager</h1>
-<p align="center"><strong>为 Poste.io 自托管邮局提供多站点管理、投递追踪和 WebMail。</strong></p>
+<p align="center">在 Linux 上通过浏览器管理多台 Poste.io 邮局，开通邮箱、应用 Sieve 过滤规则并追踪邮件投递。</p>
 <p align="center">
-  <a href="https://hub.docker.com/r/rexlee929/posteemailmanager/tags"><img src="https://img.shields.io/docker/v/rexlee929/posteemailmanager?sort=semver&amp;label=Docker" alt="Docker 镜像版本"></a>
-  <a href="https://hub.docker.com/r/rexlee929/posteemailmanager"><img src="https://img.shields.io/docker/pulls/rexlee929/posteemailmanager" alt="Docker Hub 拉取次数"></a>
-  <a href="docs/Deployment.md"><img src="https://img.shields.io/badge/platform-linux%2Famd64-334155" alt="Linux amd64"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-00796B" alt="MIT License"></a>
+  <a href="#安装">安装</a> · <a href="#接入第一台邮局">接入第一台邮局</a> · <a href="#给邮箱应用过滤规则">过滤规则</a> · <a href="#常见问题">常见问题</a>
 </p>
 <p align="center">
-  <a href="#快速开始"><strong>快速开始</strong></a> ·
-  <a href="#界面预览">界面预览</a> ·
-  <a href="https://github.com/RexLee0929/PosteEmailManager/releases/latest">下载正式版</a> ·
-  <a href="https://github.com/RexLee0929/PosteEmailManager/wiki">Wiki</a> ·
-  <a href="docs/Home.md">离线手册</a> ·
-  <a href="deploy/guide/">部署模板</a> ·
-  <a href="docs/Upgrade.md">升级指南</a> ·
-  <a href="https://github.com/RexLee0929/PosteEmailManager/issues">报告问题</a>
+  <a href="https://github.com/RexLee0929/PosteEmailManager/releases/latest"><strong>下载最新版</strong></a> · <a href="https://hub.docker.com/r/rexlee929/posteemailmanager/tags">Docker Hub</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="https://github.com/RexLee0929/PosteEmailManager/issues">反馈问题</a>
 </p>
 
-![监控面板：邮局服务状态与邮箱收发动态](docs/images/overview.png)
+![邮箱管理页面按域名和状态筛选邮箱，选中两个邮箱后可隐藏、重置密码或设置 Sieve 规则](docs/images/boxes.png)
 
-**PosteEmailManager（PEM）** 连接你已有的 [Poste.io](https://poste.io/) 服务。你可以在同一个后台切换邮局、创建邮箱、复用过滤规则，也可以从一条 SMTP 记录追到投递队列或隔离区。邮箱用户有独立的 WebMail 入口，支持中文、英文和手机浏览器。
+图中为隔离环境下的 PEM 管理后台，邮箱和域名使用模拟数据。
 
-## 你可以用它做什么
+## 安装
 
-| 日常任务 | 在 PEM 中如何完成 |
-| --- | --- |
-| [给新成员开通邮箱](docs/Mailboxes-and-Sieve.md) | 选择域名，生成含四类字符的 16 位密码，预览并应用默认 Sieve 模板。同一模板可以绑定多个域名。 |
-| [维护已有账号](docs/Mailboxes-and-Sieve.md) | 查看用量和登录记录，调整配额、转发、启用状态和应用密码。 |
-| [追踪一封没收到的邮件](docs/Monitoring-and-Logs.md) | 按地址、来源 IP、时间或事务编号查找，核对认证账号、信封地址和 SMTP 响应。 |
-| [处理积压和误拦](docs/Mail-Controls.md) | 查看队列重试时间，核对隔离邮件的正文、邮件头和附件信息，决定是否释放、重试或移除。 |
-| [检查新域名](docs/MailDoctor.md) | 用 MailDoctor 核对 MX、SPF、DKIM、DMARC、TLS 和客户端自动配置，再用测试邮箱验证收发服务。 |
-| [保护管理入口](docs/Security.md) | 注册 Passkey，可切换为仅通行密钥登录。服务器端维护 IP 策略；同一 IP 连续两次管理员密码错误会被封禁。 |
+准备一台可访问 [Poste.io](https://poste.io/) 的 Linux 主机，以及一组有权管理该邮局的凭据。PEM 通过 HTTPS 连接现有邮局。仅管理邮箱和规则时，先运行 PEM 即可。
 
-## 界面预览
+| 使用场景 | 获取方式 | 从哪里开始 |
+| --- | --- | --- |
+| Ubuntu、Debian 或 fnOS，已安装 Docker，主机为 x86-64 | 拉取 `linux/amd64` 镜像 | 按下方命令在本机启动 |
+| 有管理域名，需要 HTTPS 和反向代理 | 取同一发行版的部署模板包 `-deploy.tar.gz` 或源码中的 `deploy/` 和 `src/release.py` | [Docker Compose 部署](docs/Quick-Start.md) · [反向代理](docs/Deployment.md) |
+| Docker 主机离线 | 导入对应版本的 `-linux-amd64.tar.gz` 或自行用 `docker save` 导出的镜像，另备部署配置 | [镜像导入与校验](docs/Quick-Start.md) |
+| Linux 原生运行 | 选择附带的 `-native.tar.gz`、`fetch-native.sh` 或对应标签的源码，需要 Python 3.11+、venv 和依赖包 | [原生安装与 systemd](docs/Native-Install.md) |
 
-点击图片查看原图。截图来自隔离测试环境，投递日志中含模拟的失败事件。
+各版提供的文件以[发行页](https://github.com/RexLee0929/PosteEmailManager/releases)为准。也可以从源码根目录执行 `docker build -t posteemailmanager:local .`，将下方 `docker run` 的镜像名改为 `posteemailmanager:local`。[部署模板说明](deploy/guide/README.md) · [MIT 许可证](LICENSE)
 
-<table>
-  <tr>
-    <td width="50%"><strong>邮箱管理</strong><br>按域名、状态和账号类型查找邮箱。<br><a href="docs/images/boxes.png"><img src="docs/images/boxes.png" alt="邮箱管理与筛选"></a></td>
-    <td width="50%"><strong>Sieve 模板</strong><br>绑定多个域名，预览变量替换结果。<br><a href="docs/images/rules.png"><img src="docs/images/rules.png" alt="Sieve 模板编辑器"></a></td>
-  </tr>
-  <tr>
-    <td><strong>投递日志</strong><br>区分已提交邮件、仅连接和认证失败。<br><a href="docs/images/smtp.png"><img src="docs/images/smtp.png" alt="按事件类型查看 SMTP 日志"></a></td>
-    <td><strong>WebMail</strong><br>在文件夹、邮件列表和正文之间切换。<br><a href="docs/images/webmail.png"><img src="docs/images/webmail.png" alt="WebMail 阅读视图"></a></td>
-  </tr>
-</table>
+### 先在本机启动
+
+以下 Bash 命令适用于新的 Linux Docker 实例。使用主机网络，PEM 只监听主机回环地址 `127.0.0.1:8787`。确认端口、容器名和卷名可用。首次启动会在 `pem-data` 卷中建立数据库和密钥。
+
+```bash
+docker pull rexlee929/posteemailmanager:latest
+docker run -d --name pem --restart unless-stopped --network host \
+  -e PEM_BIND=127.0.0.1 -e PEM_ORIGIN=http://localhost:8787 \
+  -v pem-data:/var/lib/posteemailmanager \
+  rexlee929/posteemailmanager:latest
+docker exec pem python app.py status
+curl -fsS http://localhost:8787/release.js
+```
+
+`status` 会列出数据库和管理员状态，`release.js` 会列出三个组件的版本。若容器仍在启动，稍候再查询。若容器反复退出，先看 `docker logs --tail 80 pem`。
+
+在服务器本机打开 `http://localhost:8787`。如果浏览器在另一台电脑上，先在那台电脑执行下方命令，替换 SSH 用户和主机名，保持终端连接，再打开同一地址。
+
+```bash
+ssh -N -L 8787:127.0.0.1:8787 user@server.example.org
+```
+
+此入口适合单人试用，隧道连接会共用回环地址。多人使用前按[部署与网络](docs/Deployment.md)设置 HTTPS 域名、`PEM_ORIGIN` 和可信代理，在正式域名下注册通行密钥。
+
+## 接入第一台邮局
+
+1. 在服务器执行 `docker exec pem python app.py setup-token`。将口令填入「创建 PEM 管理员」，在 15 分钟内设置后台登录邮箱和独立密码。初始化只在 PEM 建立账户。
+2. 点击「添加邮局」。填写可公开的别名和 HTTPS 根地址，例如 `https://mail.example.org`。换成自己的地址后点「测试 API 连接」，确认主机名和证书通过校验。
+3. 填写该站点的 Poste.io 管理员邮箱和密码，点「添加并切换」。进入「监控面板」，在「接入域名」中核对一个已启用的域名。若列表尚空，点「立即同步」并查看「同步日志」。
+4. 点该域名右侧的「查看邮箱」，搜索一个已知邮箱的前缀，例如 `support`。确认邮箱地址、启用状态与 Poste.io 一致。到这里已完成首次读取。
+
+需要实际开通账号时，在「邮箱管理」点「新建邮箱」。选测试域名，输入未使用的前缀 `demo`，密码留空会生成含大小写字母、数字和特殊符号的 16 位密码。检查默认模板，取消全部规则后点「仅创建邮箱」。**这一步会写入 Poste.io**。立即妥善保存密码，随后搜索完整地址核对结果。
+
+## 给邮箱应用过滤规则
+
+例如要把主题含 `[Order]` 的新邮件移到 `Orders` 文件夹，先在测试邮箱创建该文件夹，再到「Sieve 模板」新建「订单通知归档」，绑定测试域名，填入以下脚本并保存。
+
+```sieve
+require ["fileinto"];
+if header :contains "Subject" "[Order]" {
+    fileinto "Orders";
+}
+```
+
+保存模板后，可以在新建邮箱时选用它。处理已有邮箱时，**先保存每个目标邮箱的原脚本，覆盖会替换整份规则**。在「邮箱管理」选中测试邮箱，点「Sieve 规则」并勾选模板。核对只读预览，确认替换后点「覆盖 Sieve 规则」。按邮箱检查执行结果，再用主题为 `[Order] 1001` 的测试邮件验证归档。
 
 <details>
-<summary>查看更多：手机收件箱、功能模块与配置生成器</summary>
+<summary>查看两个邮箱共用模板的预览</summary>
 
-<p align="center"><img src="docs/images/mobile.png" width="300" alt="手机端收件箱"></p>
+![同时选择两个模拟邮箱后预览订单归档脚本，尚未确认覆盖](docs/images/batch-sieve.png)
 
-![设置与功能模块](docs/images/preferences.png)
-![采集器部署配置生成器](docs/images/deploy.png)
+「全选」只选当前页，已选数量包括其他页。勾选多个模板时按模板库顺序合并，变量在应用时按邮箱替换。取消全部模板可继续手写脚本。详见[邮箱与 Sieve](docs/Mailboxes-and-Sieve.md)。
 
 </details>
 
-## 快速开始
+## 查询投递与处理误拦
 
-在 [Releases](https://github.com/RexLee0929/PosteEmailManager/releases/latest) 选择安装方式：
-
-| 环境 | 下载文件 | 下一步 |
+| 要解决的问题 | 先看哪里 | 下一步 |
 | --- | --- | --- |
-| 已有 Docker Compose | `-deploy.tar.gz` | [生成配置并启动](docs/Quick-Start.md) |
-| 离线 Docker 主机 | `-linux-amd64.tar.gz` 和部署包 | 校验后用 `docker load -i` 导入 |
-| Linux 原生安装 | `-native.tar.gz` 或 `fetch-native.sh` | [Python 虚拟环境与 systemd](docs/Native-Install.md) |
+| 一封信有没有提交成功 | 「邮局日志」按时间和地址查找 | 用事务编号关联认证账号、收件人和 SMTP 响应，参见[日志判读](docs/Monitoring-and-Logs.md) |
+| 邮件还在队列或被隔离 | 「邮件管控」检查目标和原因 | 先核对邮件再释放或重试，参见[隔离区、队列与信誉记录](docs/Mail-Controls.md) |
+| 新域名收不到邮件 | MailDoctor 检查 MX 和邮件服务 | 按[域名诊断](docs/MailDoctor.md)复查解析、证书和客户端设置 |
+| 用户要在浏览器中收发邮件 | [WebMail](docs/WebMail.md) 使用邮箱凭据 | 核对 IMAP、SMTP 主机和 TLS，按需开放 `/webmail/` |
 
-### Linux 原生安装
+管理 API、投递日志和邮件正文需要不同的权限。要查看邮箱活动，可在邮局机部署[只读采集器](docs/Collector.md)并挂载日志目录。队列和隔离区正文预览还需相应目录和单独授权。
 
-需要 Python 3.11+ 和 `venv`。在新目录下载最新版，脚本会核对发布包的 SHA-256。首次安装依赖需要访问 Python 包源。
+## 保护入口与备份数据
 
-```bash
-curl -fL --proto '=https' --proto-redir '=https' \
-  https://github.com/RexLee0929/PosteEmailManager/releases/latest/download/fetch-native.sh \
-  -o fetch-native.sh
-bash fetch-native.sh latest pem-release
-cd pem-release
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-export PEM_DATA="$HOME/.local/share/posteemailmanager-test"
-.venv/bin/python -B src/app.py setup-token
-.venv/bin/python -B src/app.py
-```
+- 在「设置 → 安全设置 → 访问策略」核对当前访问 IP。连续两次后台密码错误会封禁该 IP。白名单、黑名单和可信代理在服务器的 `access.json` 维护。切换为「仅通行密钥」前，先让所有需要登录的账户绑定并试用密钥，参见[登录与恢复](docs/Security.md)。
+- 默认使用 SQLite。后台连接信息、Sieve 模板和审计记录由 PEM 保存。备份前停写，成套保存 `/var/lib/posteemailmanager`、原 `master.key`、外部策略、证书和部署配置。使用 MySQL 时另做一致性数据库备份。邮件和邮局原始配置由 Poste.io 单独备份。
+- `latest` 会随正式版更新。升级前记录当前镜像摘要并备份，按[升级与回退](docs/Upgrade.md)重建容器。删除容器后，命名卷 `pem-data` 仍保留。恢复时先在隔离环境核对管理员、站点和模板，详见[存储与备份](docs/Storage-and-Backup.md)。
 
-在本机打开 `http://localhost:8787`。也可用 `bash fetch-native.sh v1.0.0 pem-release` 固定版本，或加 `--git` 按标签浅克隆。远程访问、独立采集器和升级见[原生安装指南](docs/Native-Install.md)。
+## 常见问题
 
-### Docker Compose
-
-**准备工作：** 一台已运行的 Poste.io 及其管理员账号，一台 Linux `amd64` 主机，Docker Compose、Python 3、Git，以及一个由宿主机 Caddy 提供 HTTPS 的管理域名。部署目标包括 Ubuntu、Debian 和 fnOS；已在 fnOS 虚拟机验证。内网测试可以使用[局域网 DNS 和私有 CA](docs/Deployment.md)。
-
-下面先启动管理后台。示例中管理机和邮局机分开，管理员通过固定出口 IP 访问。请用具备 Docker 和目录管理权限的终端执行。
-
-### 1. 获取部署模板
-
-```bash
-git clone --depth 1 --branch main https://github.com/RexLee0929/PosteEmailManager.git
-cd PosteEmailManager
-```
-
-把 `manager.example.com` 换成管理域名，`203.0.113.25` 换成 **Caddy 实际看到的管理员出口 IP**，数据路径换成邮局机上映射到 Poste.io `/data` 的宿主机目录。
-
-```bash
-python3 -B deploy/configure.py --domain manager.example.com \
-  --allow 203.0.113.25 --poste-data /home/Poste.io/data --output pem-config
-```
-
-生成器根据 [版本定义](src/release.py) 固定 [Docker Hub](https://hub.docker.com/r/rexlee929/posteemailmanager) 镜像标签。`pem-config/pem/` 用于管理机，`pem-config/poste/` 用于邮局机。同机部署加 `--same-host`，下一步改为进入 `pem-config/`。只读取日志可加 `--logs-only`。
-
-### 2. 启动管理后台
-
-```bash
-cd pem-config/pem
-install -d -o 10001 -g 10001 -m 0700 data
-chown root:10001 policy policy/access.json
-chmod 0750 policy
-chmod 0640 policy/access.json
-docker compose config -q && docker compose up -d --no-deps PosteEmailManager
-docker exec pem python app.py status
-```
-
-把生成的 `Caddyfile` 站点块合入宿主机配置，验证并重载 Caddy。默认管理接口映射到 `127.0.0.1:8007`，签名上报接口映射到 `127.0.0.1:8791`。使用容器化 Caddy、多层代理或自定义网桥时，按[反代指南](docs/Deployment.md)调整回源和可信代理。
-
-### 3. 创建管理员并绑定邮局
-
-```bash
-docker exec pem python app.py setup-token
-```
-
-1. 在 15 分钟内打开管理域名，使用初始化口令创建 **PEM 管理员**。
-2. 点击「添加邮局」，填写 **Poste.io** 的 HTTPS 根地址、管理员账号和密码，验证证书后保存。
-3. 打开「邮箱管理」核对已有域名和邮箱。可以先创建测试邮箱，再从 `/webmail/` 登录收发。
-4. 需要日志和预览时，按[采集器配对指南](docs/Collector.md)签发证书、绑定站点指纹并启动邮局端。
-
-> **首次部署建议**：先在「管理审计」核对客户端 IP，再注册通行密钥并用另一个窗口验证登录。误封时请使用[服务器恢复命令](docs/Security.md)。
-
-## 组件与数据访问
-
-| 组件 | 运行位置 | 所需访问 |
-| --- | --- | --- |
-| 管理后台 | 管理机 | 通过 HTTPS 访问所绑定的 Poste.io 管理服务。 |
-| [WebMail](docs/WebMail.md) | 与后台共用服务，可关闭 | 通过 IMAP 读取邮件，通过 SMTP 提交邮件。 |
-| [PEM Collector](docs/Collector.md) | 可选，通常在邮局机 | 只读访问获准目录，通过签名 HTTPS 或双向 TLS 上报。 |
-
-仅管理邮箱时可以先部署后台。需要登录和投递统计时，给采集器挂载 `log/auth` 与 `log/delivery`。查看隔离区和队列正文还需要额外的目录权限和网页授权。后台也支持本地只读目录与受限 SSH 数据源。
-
-默认主数据库为 SQLite，可选 MySQL 和 Redis。备份时请同时保存数据库、`data/` 和原始 `master.key`，详见[迁移与恢复](docs/Storage-and-Backup.md)。
-
-## 更新与排障
-
-- **升级已有实例**：先[备份](docs/Storage-and-Backup.md)，再按[升级指南](docs/Upgrade.md)更新两端镜像。生产环境推荐固定标签；`latest` 为滚动标签。
-- **证书验证失败、403 或采集器离线**：先查[故障排查表](docs/Troubleshooting.md)，再对照[配置参数与优先级](docs/Configuration.md)。
-- **看到陌生发件地址**：客户端声明的地址和认证账号是两个字段。结合收件人、事务编号和响应阶段判断是否真的提交，详见[日志判读示例](docs/Monitoring-and-Logs.md)。
-
-## 开发与贡献
-
-[`main`](https://github.com/RexLee0929/PosteEmailManager/tree/main) 用于正式发布，[`dev`](https://github.com/RexLee0929/PosteEmailManager/tree/dev) 用于日常开发。欢迎提交修复、适配不同 Poste.io 版本、改进翻译或补充部署经验。
-
-| 路径 | 内容 |
+| 现象 | 处理办法 |
 | --- | --- |
-| [src/](src/) | 管理后台、WebMail、采集器和[前端资源](src/static/) |
-| [deploy/](deploy/) | 配置生成器、Compose、Caddy、systemd 与配置示例 |
-| [docs/](docs/Home.md) | 可离线阅读的使用手册和截图 |
+| 初始化口令过期 | 在同一个容器重新执行 `python app.py setup-token`，使用新口令。已有管理员时直接登录。 |
+| 提示 Poste.io TLS 验证失败 | 检查容器内解析、证书有效期和主机名。内网可让证书域名解析到私网地址，配置私有 CA 或核实证书指纹，再测试 API。 |
+| 当前访问 IP 显示 Docker 网关 | 打开「转发诊断」，核对策略文件、直连对端和收到的请求头。按[代理配置](docs/Deployment.md)匹配实际 Caddy 来源，再换客户端检查。 |
+| 管理员被自动封禁 | 在服务器执行 `docker exec pem python app.py blocked`，核实后执行 `docker exec pem python app.py unblock 203.0.113.25`，将示例 IP 换成实际地址。 |
+| 邮箱创建成功但过滤失败 | 搜索确认邮箱已存在，打开邮箱详情修正规则，单独保存并复核投递。 |
 
-在源码根目录构建本地镜像：
+[在线 Wiki](https://github.com/RexLee0929/PosteEmailManager/wiki) · [离线手册](docs/Home.md) · [配置参考](docs/Configuration.md) · [故障排查](docs/Troubleshooting.md)
 
-```bash
-docker build -t posteemailmanager:local .
-docker run --rm --network none posteemailmanager:local python app.py status
-```
+## 反馈问题
 
-1. 在 [Issues](https://github.com/RexLee0929/PosteEmailManager/issues) 搜索已有讨论。报告问题时附上组件版本、部署方式、复现步骤、预期和实际结果。
-2. 从 `dev` 创建分支，一次集中处理一个问题。使用隔离测试邮局验证；涉及界面时请附桌面或手机截图。
-3. 向 `dev` 提交 [Pull Request](https://github.com/RexLee0929/PosteEmailManager/pulls)，说明改动、验证方法及是否需要迁移配置。
+安全问题请私下联系维护者 [Rex Lee](mailto:rexlee@rexleepro.com)。其他问题请在 [GitHub Issues](https://github.com/RexLee0929/PosteEmailManager/issues) 提交，并附上以下信息。
 
-## 安全与许可
+- **运行环境** · PEM、WebMail、Collector 和 Poste.io 的版本，系统、架构、部署方式与代理层次。
+- **复现步骤** · 使用的入口、操作顺序、预期结果和实际结果，必要时注明时间与时区。
+- **相关材料** · 最小示例、脱敏截图或日志片段，隐去真实地址、密码、令牌、私钥、会话标识和邮件内容。
 
-安全问题请私下联系维护者 [Rex Lee](https://github.com/RexLee0929)：[rexlee@rexleepro.com](mailto:rexlee@rexleepro.com)。公开反馈前，请移除密码、令牌、私钥、会话信息和邮件正文。
+---
 
-Copyright © 2026 Rex Lee · [MIT License](LICENSE)
+<p align="center">
+  <a href="https://github.com/RexLee0929/PosteEmailManager/releases/latest">下载最新版</a> · <a href="https://github.com/RexLee0929/PosteEmailManager/releases">历史版本</a> · <a href="CHANGELOG.md">更新日志</a>
+</p>
