@@ -204,18 +204,28 @@ const languageForm=()=>`<form id="languageSettings">${choose(tr('语言','Langua
 const hasWebmail=()=>state.webmailEnabled&&(state.site||state.sites?.length);
 const webmail=()=>!hasWebmail()?'':`<a class="webmail" href="${esc(webmailURL())}" target="_blank" rel="noopener noreferrer">WebMail${icon('external-link')}</a>`;
 const credits=()=>`<div class="credits"><a href="https://github.com/RexLee0929" target="_blank" rel="noopener noreferrer">Rex Lee</a><a href="mailto:rexlee@rexleepro.com">rexlee@rexleepro.com</a><a href="https://github.com/RexLee0929/PosteEmailManager" target="_blank" rel="noopener noreferrer">GitHub ${icon('external-link')}</a><a href="https://github.com/RexLee0929/PosteEmailManager/issues" target="_blank" rel="noopener noreferrer">${tr('问题反馈','Issues')}</a></div>`;
+function signInMethods(){
+  const mode=state.loginMode||(state.passkeyOnly?'passkeyOnly':'passwordFirst');
+  const key=mode!=='passwordOnly'&&(state.hasPasskey||mode==='passkeyOnly');
+  return {key,password:mode!=='passkeyOnly',keyFirst:key&&mode!=='passwordFirst'};
+}
 function auth() {
   const setup = !state.initialized;
+  const {key,password,keyFirst}=signInMethods();
+  const keyButton=!setup&&key?button(tr('使用通行密钥登录','Sign in with a passkey'),'passkey','key',keyFirst?'wide primary':'wide'):'';
   app.innerHTML = `<div class="auth"><aside>${brand}<div class="intro"><div class="art"><svg viewBox="0 0 360 230" aria-hidden="true"><circle cx="182" cy="115" r="105"/><circle cx="182" cy="115" r="84"/><path stroke-dasharray="5 8" d="M0 160Q63 63 180 107T360 50"/><g transform="translate(111 57) rotate(-12 70 50)"><rect width="142" height="104" rx="13"/><path d="M2 8l69 55 69-55M4 98l50-49m83 49L88 49"/></g><circle class="seal" cx="248" cy="149" r="30"/><path class="tick" d="M235 149l9 9 17-19"/></svg></div><h1>${tr('管理你的邮局','Manage your mail server')}</h1><p>${tr('邮箱、过滤规则与服务状态，集中管理。','Manage mailboxes, filters and service health in one place.')}</p></div><small>POSTE.IO &nbsp; / &nbsp; MAIL ADMINISTRATION</small></aside>
   <section><div class="login"><div class="between"><div class="eyebrow">PosteEmailManager</div>${button(tr('语言','Language'),'languageSettings','globe')}</div><h1>${setup?tr('创建 PEM 管理员','Create PEM administrator'):tr('登录 PEM 管理后台','Sign in to PEM')}</h1>
   ${hint(setup?tr('创建独立的本地账户。登录后即可添加或管理 Poste.io 邮局。','Create a local account to add or manage Poste.io servers after signing in.'):tr('使用 PosteEmailManager 本地账户登录。','Use your local PosteEmailManager account.'))}
     ${setup?`<div>${input(tr('初始化口令','Setup token'),'token','password',tr('服务器生成的 15 分钟口令','15-minute token generated on the server'),'required autocomplete="off"')}<details class="token-help"><summary>${tr('如何获取口令','Get a setup token')}</summary><p>${tr('在服务器的程序目录下，以 root 身份执行（使用项目虚拟环境）','From the application directory as root, use the project virtual environment')}</p><code>${setupCommand}</code><p>${tr('Docker 部署时，在容器内以服务账号执行','For Docker, run inside the container as the service user')}</p><code>python app.py setup-token</code></details></div>`:''}
-  ${setup || !state.passkeyOnly ? `<form method="post" id="${setup?'setup':'login'}">
+  ${keyFirst?keyButton:''}
+  ${!setup&&keyFirst&&password?`<details class="login-alternative"><summary>${tr('改用账户密码登录','Use a password instead')}</summary>`:''}
+  ${setup || password ? `<form method="post" id="${setup?'setup':'login'}">
     ${input(tr('PEM 登录邮箱','PEM email'),'admin','email','admin@example.com','required autocomplete="username" autocapitalize="off" spellcheck="false"')}
     ${input(tr('PEM 登录密码','PEM password'),'password','password',setup?tr('8 至 256 个字符','8 to 256 characters'):tr('请输入密码','Enter password'),setup?'required minlength="8" maxlength="256" autocomplete="new-password"':'required autocomplete="current-password"')}
     ${setup?input(tr('确认密码','Confirm password'),'confirm','password','','required minlength="8" maxlength="256" autocomplete="new-password"'):hint(tr('连续两次密码错误将封禁当前 IP。','Two consecutive incorrect passwords will block this IP.'))}
     ${submit(setup?tr('创建并登录','Create and sign in'):tr('登录','Sign in'))}</form>`:''}
-  ${!setup&&(state.hasPasskey||state.passkeyOnly)?button(tr('使用通行密钥登录','Sign in with a passkey'),'passkey','key','wide'):''}<div class="feedback" role="alert"></div>${webmail()}${credits()}</div></section></div>`;
+  ${!setup&&keyFirst&&password?'</details>':''}
+  ${keyFirst?'':keyButton}<div class="feedback" role="alert"></div>${webmail()}${credits()}</div></section></div>`;
 }
 function managerHome(){
   app.innerHTML=`<section class="manager-home"><div class="between">${brand}<div class="row"><span>${esc(state.manager)}</span>${button(tr('退出登录','Sign out'),'logout','logout')}</div></div>
@@ -253,6 +263,18 @@ function ipRouteInfo(route){
       <div class="item">X-Forwarded-For <span>${headerState(route.forwardedHeaderReceived)}</span></div></details>`:''}
     ${guidance?hint(guidance):''}`;
 }
+const loginMethods={
+  passwordFirst:tr('账户密码优先','Password first'),passkeyFirst:tr('通行密钥优先','Passkey first'),
+  passwordOnly:tr('仅账户密码','Password only'),passkeyOnly:tr('仅通行密钥','Passkey only')
+};
+function loginPolicyForm(){
+  const current=state.loginMode||(state.passkeyOnly?'passkeyOnly':'passwordFirst');
+  if(state.passkeyManaged||state.readOnly)return `<div class="item">${tr('登录方式','Sign-in method')} ${stamp(loginMethods[current])}</div>`+
+    (state.passkeyManaged?hint(tr('登录方式由服务器 PEM_PASSKEY_ONLY 管理。','PEM_PASSKEY_ONLY controls sign-in on the server.')):'');
+  return `<form id="loginPolicy">${choose(tr('后台登录方式','Console sign-in method'),'mode',Object.entries(loginMethods),current)}
+    ${hint(tr('适用于所有后台账户的登录和身份复核。优先模式允许改用另一种方式。','Applies to sign-in and verification for all console accounts. A preferred method allows a fallback.'))}
+    ${submit(tr('保存登录方式','Save sign-in method'))}</form>`;
+}
 function securityPanels(){
   const account=state.site?`<div class="mobile account">${esc(state.manager)}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`:'';
   return `${account}${userPanel()}<section class="panel"><h2>${icon('security')}${tr('我的登录密码','My password')}</h2>
@@ -266,11 +288,11 @@ function securityPanels(){
         <div class="panel"><h2>${tr('通行密钥','Passkeys')}</h2>${hint(/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname)?tr('当前通过 IP 访问。请使用受信任的 HTTPS 域名或 localhost 注册通行密钥。','Use a trusted HTTPS domain or localhost to register a passkey. IP addresses are unsupported.'):tr(`通行密钥仅用于本管理后台。距上次验证超过 ${state.reauthMinutes} 分钟时，添加或移除设备需复核身份。`,`Passkeys belong to this console. Adding or removing a device requires verification after ${state.reauthMinutes} min.`))}
         ${state.keys.map(k=>`<div class="item" data-key="${esc(k.id)}"><strong>${esc(k.name)}</strong>${button(tr('移除','Remove'),'remove','','danger')}</div>`).join('')}
         <form id="register" class="row"><input name="name" placeholder="${tr('设备名称','Device name')}" aria-label="${tr('设备名称','Device name')}" maxlength="80" required>${submit(tr('添加通行密钥','Add passkey'))}</form></div>
-        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('当前访问 IP','Current client IP')} <code>${esc(state.clientIp)}</code></div>${ipRouteInfo(state.ipRoute)}${hint(tr('后台空闲 30 分钟或登录满 8 小时后需重新登录。更换访问 IP 也会要求重新登录。','Sign in again after 30 minutes of inactivity, 8 hours total or a change of client IP.'))}<div class="item">${tr('登录方式','Sign-in method')} ${stamp(state.passkeyOnly?tr('仅通行密钥','Passkeys only'):tr('密码或通行密钥','Password or passkey'))}</div>
+        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('当前访问 IP','Current client IP')} <code>${esc(state.clientIp)}</code></div>${ipRouteInfo(state.ipRoute)}${hint(tr('后台空闲 30 分钟或登录满 8 小时后需重新登录。更换访问 IP 也会要求重新登录。','Sign in again after 30 minutes of inactivity, 8 hours total or a change of client IP.'))}${loginPolicyForm()}
         <form id="reauthWindow">${opField(tr('再次验证间隔（分钟）','Verification window (minutes)'),'reauthMinutes',state.reauthMinutes,'min="1" max="120" required','number')}
           ${hint(tr('可设为 1 至 120 分钟，默认 5 分钟。从 PEM 登录或上次复核开始计时，超时后执行敏感操作需再次验证。','Set 1–120 minutes (default 5). Sensitive actions require verification after this time since PEM sign-in or last verification.'))}
           ${submit(tr('保存复核时间','Save verification window'))}</form>
-        ${hint(state.passkeyManaged?tr('登录方式由环境变量或 settings.toml 中的 PEM_PASSKEY_ONLY 管理。','PEM_PASSKEY_ONLY in the environment or settings.toml controls the sign-in method.'):tr(`在程序目录执行 ${serviceCommand} passkey-only on 启用，改用 off 关闭。此操作会注销所有 PEM 会话。也可在 settings.toml 中设置 PEM_PASSKEY_ONLY 并重启服务。`,`Run ${serviceCommand} passkey-only on in the application directory to enable, or replace on with off to disable. This signs out all PEM sessions. You can also set PEM_PASSKEY_ONLY in settings.toml and restart the service.`))}${hint(tr('IP 黑白名单和可信代理由服务器 access.json 管理。连续两次密码错误会自动封禁该 IP。','The server file access.json controls allowed IPs, blocked IPs and trusted proxies. Two incorrect passwords block an IP.'))}</div>`;
+        ${hint(tr('IP 黑白名单和可信代理由服务器 access.json 管理。连续两次密码错误会自动封禁该 IP。','The server file access.json controls allowed IPs, blocked IPs and trusted proxies. Two incorrect passwords block an IP.'))}</div>`;
 }
 function connectionPanel(){
   return `<div class="panel connection"><h2>${tr('邮局连接','Mail server connection')}</h2><div class="item"><strong>${esc(state.server)}</strong>${stamp(state.monitor?tr('已配置监控','Monitoring configured'):tr('基础监控','Basic monitoring'),state.monitor?'ok':'neutral')}</div><div class="item">${stamp(tlsNames[state.tlsMode],state.tlsMode==='test'?'warning':'ok')}<div class="row">${button(tr('测试连接','Test connection'),'probeCurrent','pulse')}${button(tr('更改验证方式','Change TLS settings'),'tls')}</div></div><div id="currentProbe" aria-live="polite"></div>${hint(tr('在 Poste.io 的 System settings → Monitoring 启用远程监控，复制只读令牌。','Enable remote monitoring in Poste.io under System settings → Monitoring and copy its read-only token.'))}<form id="monitor" data-1p-ignore="true" class="row"><input data-1p-ignore="true" type="password" name="monitorToken" placeholder="${tr('输入新的监控令牌','Enter a new monitoring token')}" aria-label="${tr('监控令牌','Monitoring token')}" autocomplete="off" required>${submit(tr('验证并保存','Verify and save'))}</form>${state.monitor?button(tr('移除监控令牌','Remove monitoring token'),'removeMonitor','','danger'):''}</div>`;
@@ -543,6 +565,19 @@ document.addEventListener('submit',async e=>{
       case 'mailOnce':
         f.elements.password.value='';
         await openMailbox(f.dataset.email,{action:data.password?'password':'saved',password:data.password,save:!!data.save,automatic:!!data.automatic});break;
+      case 'loginPolicy': {
+        const mode=data.mode, previous=state.loginMode;
+        if(mode===previous){notify(tr('该登录方式已生效。','This method is already active.'));break;}
+        if(mode==='passkeyOnly'&&!state.hasPasskey)throw new Error(tr('请先为当前账户添加通行密钥。','Add a passkey to your account first.'));
+        const exclusive=mode.endsWith('Only')||previous.endsWith('Only');
+        const warning=mode==='passkeyOnly'?tr('未绑定通行密钥的账户将无法登录。','Accounts without a passkey will be unable to sign in.'):'';
+        if(exclusive&&!await ask(tr(`切换为「${loginMethods[mode]}」？${warning}所有后台账户需要重新登录。`,`Switch to ${loginMethods[mode]}? ${warning} All console users will need to sign in again.`)))break;
+        const result=await api('manager/login-policy',{mode,previous});
+        if(result.signedOut)await start();
+        else state.loginMode=mode;
+        notify(tr('已更新后台登录方式。','Console sign-in method updated.'));
+        break;
+      }
       case 'managerPassword': {
         const {currentPassword,newPassword,confirm}=data;
         const length=Array.from(newPassword).length;

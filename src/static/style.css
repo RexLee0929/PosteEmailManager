@@ -59,6 +59,10 @@ aside{display:flex;flex-direction:column;background:var(--deep);color:white}
 .auth section{display:grid;place-items:center;grid-template-columns:minmax(0,1fr);padding:2.2rem 8%}
 .login{max-width:29rem;width:100%;min-width:0}
 .login form{margin-top:1.6rem}
+.login-alternative{margin-top:1rem}
+.login-alternative summary{color:var(--green);text-align:center;cursor:pointer;font-weight:600}
+.login-alternative form{margin-top:1rem}
+#loginPolicy{margin:1rem 0}
 .site-panel>label,.site-panel>.row{margin-top:1rem}
 .site-panel .row button{flex:1 1 auto}
 #siteRemove strong{overflow-wrap:anywhere}

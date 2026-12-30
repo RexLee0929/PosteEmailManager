@@ -416,8 +416,26 @@ def module_settings(db):
     return settings, rows.get('mail_epoch', '')
 
 
+LOGIN_MODES = ('passwordFirst', 'passkeyFirst', 'passwordOnly', 'passkeyOnly')
+
+
+def login_mode(db):
+    if PASSKEY_ONLY is not None:
+        return 'passkeyOnly' if PASSKEY_ONLY else 'passwordFirst'
+    if console_value(db, 'only') == 'on':
+        return 'passkeyOnly'
+    return console_value(db, 'loginMode') or 'passwordFirst'
+
+
+def save_login_mode(db, mode):
+    if mode not in LOGIN_MODES:
+        raise ValueError('login mode')
+    console_save(db, 'only', 'on' if mode == 'passkeyOnly' else 'off')
+    console_save(db, 'loginMode', mode)
+
+
 def passkey_only(db):
-    return console_value(db, 'only') == 'on' if PASSKEY_ONLY is None else PASSKEY_ONLY
+    return login_mode(db) == 'passkeyOnly'
 
 
 def sync_scope(db):
@@ -589,7 +607,7 @@ def cli():
                 parser.error('passkey-only 已改为 PEM 全局设置，请移除 --site 参数')
             if args.mode == 'on' and not db.scalar(select(ConsolePasskey.uid).where(ConsolePasskey.owner == '').limit(1)):
                 raise SystemExit('请先在网页中注册 PEM 通行密钥')
-            console_save(db, 'only', args.mode)
+            save_login_mode(db, 'passkeyOnly' if args.mode == 'on' else 'passwordFirst')
             db.execute(delete(ConsoleLogin))
             if PASSKEY_ONLY is not None:
                 print('PEM_PASSKEY_ONLY 覆盖数据库设置，当前生效:', 'on' if PASSKEY_ONLY else 'off')

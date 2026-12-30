@@ -61,7 +61,8 @@ import storage_backend
 import outbound
 from store import (DATA, PASSKEY_ONLY, WEBMAIL_AVAILABLE, Attempt, Session, Site,
                    ConsoleLogin, ConsolePasskey, cli, console_save, console_value, decrypt, digest,
-                   encrypt, engine, log, passkey_only, prepare_site, save, service_lock, site_list,
+                   encrypt, engine, log, login_mode, save_login_mode, LOGIN_MODES, passkey_only,
+                   prepare_site, save, service_lock, site_list,
                    unlink_site, value, models, MODULES, module_settings, module_overrides)
 import sites
 
@@ -156,7 +157,7 @@ SESSION_MAX = 8 * 3600
 SESSION_IDLE = 30 * 60
 
 
-def session_problem(login, ip, only, now):
+def session_problem(login, ip, mode, now):
     if not login:
         return 'missing'
     if login.ip != ip:
@@ -165,8 +166,10 @@ def session_problem(login, ip, only, now):
         return 'expired'
     if login.last_seen + SESSION_IDLE <= now:
         return 'idle'
-    if only and login.via != 'passkey':
+    if mode == 'passkeyOnly' and login.via != 'passkey':
         return 'passkey_required'
+    if mode == 'passwordOnly' and login.via != 'password':
+        return 'password_required'
     return ''
 
 
@@ -211,9 +214,9 @@ def protect():
             return
         g.manager = console_value(db, 'admin')
         g.admin = value(db, 'admin') if g.site else ''
-        g.only = passkey_only(db)
+        g.login_mode = login_mode(db)
         g.login = db.get(ConsoleLogin, g.sid) if g.manager else None
-        reason = session_problem(g.login, g.ip, g.only, now)
+        reason = session_problem(g.login, g.ip, g.login_mode, now)
         if not reason:
             user = console_users.account(db, owner=g.login.owner)
             if user:
@@ -235,7 +238,7 @@ def protect():
                 message = tr('访问 IP 已变化，请重新登录并检查反向代理配置。', 'Client IP changed. Sign in again and check your reverse proxy.') if reason == 'ip_changed' else tr('会话已过期，请重新登录。', 'Session expired. Sign in again.')
                 return jsonify(error=message, sessionError=reason), 401
             console_users.authorize()
-            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session', 'console_users', *system_logs.ENDPOINTS):
+            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'login_policy', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session', 'console_users', *system_logs.ENDPOINTS):
                 raise Problem(tr('请先添加邮局。', 'Add a mail server first.'), 409)
 
 
@@ -317,7 +320,7 @@ def home():
         with Session() as db:
             login = db.get(ConsoleLogin, g.sid)
             now = time.time()
-            if not session_problem(login, g.ip, passkey_only(db), now):
+            if not session_problem(login, g.ip, login_mode(db), now):
                 ids = [row['id'] for row in site_list(db)]
                 if ids:
                     site = request.args.get('site')
@@ -331,7 +334,8 @@ def state():
         keys = [dict(id=k.uid, name=k.name) for k in console_users.keys(db, g.owner)] if g.login else []
         has_key = bool(keys) if g.login else bool(db.scalar(select(ConsolePasskey.uid).limit(1)))
         data = dict(site=g.site, sites=g.sites if g.login else [], initialized=bool(g.manager),
-                    authenticated=bool(g.login), passkeyOnly=g.only, hasPasskey=has_key,
+                    authenticated=bool(g.login), loginMode=g.login_mode,
+                    passkeyOnly=g.login_mode == 'passkeyOnly', hasPasskey=has_key,
                     role=g.get('role'), readOnly=g.get('role') != 'admin',
                     webmailEnabled=g.webmail_enabled, title=value(db, 'page_title') if g.site else '')
         if g.login:
@@ -644,6 +648,38 @@ def login():
             return new_session(db, 'password', user.owner)
 
 
+@app.post('/api/manager/login-policy')
+def login_policy():
+    fresh()
+    mode = field('mode', 20)
+    if mode not in LOGIN_MODES:
+        raise Problem(tr('请选择有效的登录方式。', 'Choose a valid sign-in method.'))
+    if PASSKEY_ONLY is not None:
+        raise Problem(tr('登录方式由服务器 PEM_PASSKEY_ONLY 管理。', 'PEM_PASSKEY_ONLY controls sign-in on the server.'), 409)
+    with lock, Session.begin() as db:
+        user = console_users.account(db, owner=g.owner)
+        current = login_mode(db)
+        if not user or user.role != 'admin' or session_problem(db.get(ConsoleLogin, g.sid), g.ip, current, time.time()):
+            raise Problem('请先登录', 401)
+        if current != field('previous', 20):
+            raise Problem(tr('登录方式已变更，请刷新后重试。', 'Sign-in settings changed. Refresh and try again.'), 409)
+        if mode == current:
+            return dict(ok=True, signedOut=False)
+        if mode == 'passkeyOnly' and any(not console_users.keys(db, owner) for owner in {'', g.owner}):
+            raise Problem(tr('当前管理员和初始管理员都需要先绑定通行密钥。',
+                             'Both you and the initial administrator need a registered passkey.'), 409)
+        save_login_mode(db, mode)
+        signed_out = mode.endswith('Only') or current.endswith('Only')
+        if signed_out:
+            db.execute(delete(ConsoleLogin))
+            challenges.clear()
+        log(db, g.ip, '更改 PEM 登录方式', f'{g.manager} · {current} → {mode}')
+    response = jsonify(ok=True, signedOut=signed_out)
+    if signed_out:
+        response.delete_cookie(COOKIE, secure=SECURE, httponly=True, samesite='Strict')
+    return response
+
+
 @app.post('/api/manager/password')
 def manager_password():
     fresh()
@@ -724,6 +760,8 @@ def passkey_mode():
         raise Problem('无法执行此操作')
     if mode == 'register':
         fresh()
+    elif g.login_mode == 'passwordOnly':
+        raise Problem(tr('仅允许账户密码登录和复核。', 'Only password sign-in and verification are allowed.'), 403)
     return mode
 
 
@@ -777,6 +815,8 @@ def finish():
                                    public=bytes_to_base64url(result.credential_public_key), counter=result.sign_count))
                     log(db, g.ip, '注册通行密钥', g.manager + ' · ' + name)
                     return {'ok': True}
+                if login_mode(db) == 'passwordOnly':
+                    raise Problem(tr('仅允许账户密码登录和复核。', 'Only password sign-in and verification are allowed.'), 403)
                 key = db.get(ConsolePasskey, digest(credential['id']))
                 user = console_users.account(db, owner=key.owner) if key else None
                 if not user or credential['response'].get('userHandle') != user.handle or (mode == 'verify' and key.owner != g.owner):

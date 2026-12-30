@@ -90,7 +90,7 @@ def register(app, field, fresh, lock):
                 if user:
                     raise Problem(tr('账户已存在。', 'Account already exists.'), 409)
                 if passkey_only(db):
-                    raise Problem(tr('请先在服务器临时开放密码登录，待新账户注册通行密钥后再开启仅通行密钥。', 'Enable password sign-in on the server until the new account has registered a passkey.'), 409)
+                    raise Problem(tr('请先临时开放密码登录，待新账户注册通行密钥后再开启仅通行密钥。', 'Temporarily enable password sign-in until the new account has registered a passkey.'), 409)
                 user = ConsoleUser(email=email, role=role, password=verifier, handle=secrets.token_urlsafe(32))
                 db.add(user)
             elif not user or user.email != email:
