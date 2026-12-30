@@ -119,6 +119,13 @@
 .settings-section:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1rem;align-items:start}
 .settings-section>*{min-width:0;overflow-wrap:anywhere}
 .settings-section>.mobile.account,.settings-section>.data-retention,.settings-section>.modules{grid-column:1/-1}
+.settings-section[data-category=security]{grid-template-columns:repeat(2,minmax(0,1fr));max-width:76rem}
+.settings-section .security-stack{display:grid;gap:1rem;align-items:start}
+.security-stack .panel{margin-top:0}
+.security-stack .item{flex-wrap:wrap;gap:.5rem}
+.security-stack #register{flex-wrap:wrap}
+.security-stack #register input{min-width:0;flex:1 1 12rem}
+@media(max-width:64rem){.settings-section[data-category=security]{grid-template-columns:minmax(0,1fr)}}
 .settings-section[data-category=mail]{grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
 .settings-section[data-category=mail] .panel{padding:clamp(1rem,1.6vw,1.35rem)}
 .settings-section[data-category=mail] .item{gap:.55rem;padding-block:.65rem}

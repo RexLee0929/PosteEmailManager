@@ -13,6 +13,13 @@ function organizeSettings(view){
     const category=card.matches('.modules')?'modules':card.matches('#networkCard,.site-panel,.connection')?'mail':card.id==='syncPanel'?'sync':card.matches('.database')?'data':card.querySelector('#pageTitle,#languageSettings')?'page':'security';
     pages[category].append(card);
   }
+  const security=pages.security;
+  const policy=document.createElement('div'),credentials=document.createElement('div');
+  policy.className=credentials.className='security-stack';
+  for(const card of [...security.querySelectorAll(':scope > .panel')]){
+    (card.querySelector('#managerPassword,#register')?credentials:policy).append(card);
+  }
+  security.append(policy,credentials);
   pages.page.insertAdjacentHTML('afterbegin',`<section class="panel"><h2>${tr('列表显示','Lists')}</h2><form id="listOptions">${choose(tr('分页栏位置','Pagination position'),'position',[['top',tr('列表上方','Above')],['bottom',tr('列表下方','Below')]],pagerPosition())}${choose(tr('默认每页条数','Default page size'),'size',mailSizes.map(n=>[n,n]),String(mailPageSize()))}${hint(tr('仅保存在当前浏览器。','Saved in this browser.'))}${submit(tr('保存显示设置','Save display settings'))}</form></section>`);
   const zones=[['',tr(`跟随设备（${deviceZone}）`,`Device time zone (${deviceZone})`)],...zoneOptions.map(id=>[id,id.replaceAll('_',' ')])];
   pages.page.insertAdjacentHTML('beforeend',`<section class="panel"><h2>${tr('时区','Time zone')}</h2><form id="timezoneSettings"><input type="search" aria-label="${tr('搜索时区','Find a time zone')}" placeholder="${tr('搜索时区，例如 Tokyo、Hong Kong','Search time zones, e.g. Tokyo or London')}">${choose(tr('显示与统计时区','Display and reporting time zone'),'timezone',zones,zoneChoice||'')}<small role="status"></small>${hint(tr('适用于当前浏览器的管理后台和 WebMail，保存后刷新页面。','Applies to the admin dashboard and WebMail in this browser. Saving reloads this page.'))}${submit(tr('保存时区','Save time zone'))}</form></section>`);
