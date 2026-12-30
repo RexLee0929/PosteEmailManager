@@ -10,6 +10,10 @@ from sqlalchemy.pool import NullPool
 starting = offline = False
 
 
+class InvalidTargetCharset(SystemExit):
+    pass
+
+
 def web_connection():
     import store
     return json.loads(store.cipher.decrypt(store.mysql_config_file.read_bytes()))
@@ -40,8 +44,10 @@ def target_url():
     if name.lower() in {'mysql', 'sys', 'performance_schema', 'information_schema'}:
         raise SystemExit('禁止使用 MySQL 系统库。')
     allowed = {'charset', 'ssl_ca', 'ssl_cert', 'ssl_key', 'ssl_check_hostname', 'connect_timeout'}
-    if set(url.query) - allowed or url.query.get('charset', 'utf8mb4') != 'utf8mb4':
+    if set(url.query) - allowed:
         raise SystemExit('目标 URL 仅支持 utf8mb4、TLS 证书及连接超时参数。')
+    if url.query.get('charset', 'utf8mb4') != 'utf8mb4':
+        raise InvalidTargetCharset('目标 URL 必须使用 utf8mb4。')
     return url.set(database=name).update_query_dict({'charset': 'utf8mb4'})
 
 

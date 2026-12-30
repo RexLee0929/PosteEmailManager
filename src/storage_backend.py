@@ -2,6 +2,8 @@ import hashlib
 import json
 import re
 import secrets
+import socket
+import ssl
 import time
 from collections import OrderedDict
 from concurrent.futures import Future
@@ -10,7 +12,10 @@ from threading import Lock
 from types import SimpleNamespace
 
 from flask import g, request
+from pymysql import MySQLError
+from pymysql.constants import CR, ER
 from redis.exceptions import RedisError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.pool import NullPool
 
 import database_transfer
@@ -121,7 +126,8 @@ def _mysql_probe(url=None):
             version = conn.exec_driver_sql('SELECT VERSION()').scalar_one()
             if url is not None:
                 if conn.exec_driver_sql('SELECT DATABASE()').scalar_one() != url.database:
-                    raise ValueError
+                    raise Problem(tr('MySQL 实际选中的库名与填写值不一致，请按服务器显示的库名原样填写，核对大小写。',
+                                     'MySQL selected a different database name. Use the exact name and letter case reported by the server.'), 503)
                 if conn.exec_driver_sql('SHOW FULL TABLES').first() is not None:
                     raise Problem(tr('目标 MySQL 库已有表或视图，请使用新空库。',
                                      'MySQL contains tables or views. Use a new empty database.'), 409)
@@ -134,6 +140,43 @@ def _mysql_probe(url=None):
 def _connection_failed(backend):
     return Problem(tr(f'{backend} 连接测试失败，请检查连接配置、权限和服务状态。',
                       f'{backend} connection check failed. Check the settings, permissions and service status.'), 503)
+
+
+def _mysql_connection_failed(exc):
+    error = exc.orig if isinstance(exc, DBAPIError) else exc
+    code = error.args[0] if isinstance(error, MySQLError) and error.args and type(error.args[0]) is int else None
+    original = getattr(error, 'original_exception', None) if isinstance(error, MySQLError) else None
+    if (isinstance(error, ssl.SSLError) or isinstance(original, ssl.SSLError) or
+            (code == CR.CR_SERVER_LOST and isinstance(error.__context__, ssl.SSLError)) or
+            code in (CR.CR_SSL_CONNECTION_ERROR, 3159)):
+        message = tr('MySQL TLS 连接失败。请核对服务端 TLS 要求、证书信任及证书名称是否匹配填写的主机。',
+                     'MySQL TLS connection failed. Check server TLS requirements, certificate trust and whether the host matches the certificate.')
+    elif isinstance(error, socket.gaierror) or isinstance(original, socket.gaierror) or code == CR.CR_UNKNOWN_HOST:
+        message = tr('无法解析 MySQL 主机。请从应用容器检查 DNS；使用服务名时，确认两个容器共享 Docker 网络。',
+                     'Cannot resolve the MySQL host. Check DNS from the application container. If using a service name, verify both containers share a Docker network.')
+    elif (isinstance(error, (ConnectionError, TimeoutError)) or
+          code in (ER.BAD_HOST_ERROR, CR.CR_CONNECTION_ERROR, CR.CR_CONN_HOST_ERROR, CR.CR_SERVER_GONE_ERROR,
+                   CR.CR_SERVER_LOST, CR.CR_SERVER_LOST_EXTENDED)):
+        message = tr('无法连通 MySQL。请从应用容器检查 TCP 端口、MySQL 监听、防火墙和容器网络。',
+                     'Cannot reach MySQL. From the application container, check the TCP port, MySQL listener, firewall and container network.')
+    elif code in (ER.ACCESS_DENIED_ERROR, ER.HOST_IS_BLOCKED, ER.HOST_NOT_PRIVILEGED, ER.NOT_SUPPORTED_AUTH_MODE,
+                  CR.CR_AUTH_PLUGIN_CANNOT_LOAD, CR.CR_AUTH_PLUGIN_ERR, 1524, 1698):
+        message = tr('MySQL 拒绝认证。请核对账户大小写和密码，请 DBA 检查连接来源授权、认证插件及账户 TLS 要求。',
+                     'MySQL rejected authentication. Check the exact account name and password; ask the DBA to check allowed client hosts, the authentication plugin and account TLS requirements.')
+    elif code == ER.BAD_DB_ERROR:
+        message = tr('MySQL 找不到指定数据库。请核对库名大小写，并请 DBA 确认目标库已创建。',
+                     'MySQL could not find the specified database. Check the exact database name and case, and ask the DBA to confirm it exists.')
+    elif code in (ER.DBACCESS_DENIED_ERROR, ER.TABLEACCESS_DENIED_ERROR, ER.COLUMNACCESS_DENIED_ERROR,
+                  ER.SPECIFIC_ACCESS_DENIED_ERROR):
+        message = tr('MySQL 拒绝访问目标库。请核对库名大小写，并请 DBA 检查目标库及迁移所需授权。',
+                     'MySQL denied access to the target database. Check its exact name and case, and ask the DBA to verify the database and migration grants.')
+    elif isinstance(exc, database_transfer.InvalidTargetCharset) or code in (
+            ER.UNKNOWN_CHARACTER_SET, ER.COLLATION_CHARSET_MISMATCH, ER.UNKNOWN_COLLATION, CR.CR_CANT_READ_CHARSET):
+        message = tr('MySQL 连接字符集或排序规则不兼容。请将连接字符集设为 utf8mb4，并核对服务端支持的排序规则。',
+                     'The MySQL connection character set or collation is incompatible. Use utf8mb4 and check the collations supported by the server.')
+    else:
+        return _connection_failed('MySQL')
+    return Problem(message, 503)
 
 
 def _test(backend):
@@ -158,8 +201,8 @@ def _test(backend):
         return dict(ok=True, version=re.match(r'\d{1,5}(?:\.\d{1,5}){1,3}', version).group())
     except Problem:
         raise
-    except (Exception, SystemExit):
-        raise _connection_failed('Redis' if backend == 'redis' else 'MySQL') from None
+    except (Exception, SystemExit) as exc:
+        raise (_connection_failed('Redis') if backend == 'redis' else _mysql_connection_failed(exc)) from None
 
 
 def _switch(cancel):
@@ -172,8 +215,8 @@ def _switch(cancel):
             _mysql_probe(url)
         except Problem:
             raise
-        except (Exception, SystemExit):
-            raise _connection_failed('MySQL') from None
+        except (Exception, SystemExit) as exc:
+            raise _mysql_connection_failed(exc) from None
     try:
         with store.Session.begin() as db:
             store.log(db, g.ip, '请求取消 MySQL 切换 / Request to cancel MySQL switch' if cancel else
@@ -284,8 +327,8 @@ def _configure(backend, data):
             _mysql_probe(database_transfer.web_url(config))
         except Problem:
             raise
-        except Exception:
-            raise _connection_failed('MySQL') from None
+        except Exception as exc:
+            raise _mysql_connection_failed(exc) from None
         with store.Session.begin() as db:
             store.log(db, g.ip, '请求更新 MySQL 连接 / Request to update MySQL connection')
         store.write_secret(store.mysql_config_file, raw)
