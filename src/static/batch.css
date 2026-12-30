@@ -1,10 +1,9 @@
-#search .batch-toggle{justify-self:start;width:fit-content}
 #batchTools{display:flex;align-items:center;gap:.45rem .85rem;flex-wrap:wrap;margin-top:1rem;font-size:.88rem}
 .mailbox:not(.batch-mode) :is(#batchTools,#batchAll,.batch-check){display:none!important}
 #batchTools>.check{display:none}
 #batchTools button:disabled,.batch-panel button:disabled{cursor:default}
-.batch-disclosure{position:relative;margin-inline-start:auto}
-.batch-menu{position:absolute;z-index:2;inset-inline-end:0;top:calc(100% + .35rem);display:grid;gap:.3rem;min-width:max-content;background:white;border:1px solid var(--line);border-radius:.75rem;padding:.4rem;box-shadow:0 .3rem 1.1rem #182e2826}
+#search .batch-disclosure{position:relative;justify-self:start;width:fit-content}
+.batch-menu{position:absolute;z-index:2;inset-inline-start:0;top:calc(100% + .35rem);display:grid;gap:.3rem;min-width:max-content;background:white;border:1px solid var(--line);border-radius:.75rem;padding:.4rem;box-shadow:0 .3rem 1.1rem #182e2826}
 .batch-menu button{justify-content:start;min-height:2.75rem}
 #batchAll,.mail-list td.batch-check{width:2.7rem;padding-inline:0;text-align:center}
 #batchAll .check,.batch-check .check{justify-content:center;min-width:2.5rem}

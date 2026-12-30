@@ -2,7 +2,7 @@
 
 (() => {
   const selected=new Set(), max=100;
-  let panel, dismissPanel, menu, syncSelection, refresh, searchForm, selectionScope, generation=0;
+  let panel, dismissPanel, menu, syncSelection, refresh, searchForm, selectionScope, batchMode=false, generation=0;
   const canWrite=()=>state?.authenticated && state.readOnly===false;
   const scope=()=>JSON.stringify([pemSite.id,state?.sessionId,state?.site,state?.manager,state?.server,state?.admin,query,
     filters.status,filters.role,filters.sort,[...filters.hosts].sort()]);
@@ -364,8 +364,7 @@
 
   function clearBatch() {
     selected.clear();
-    const toggle=searchForm?.querySelector('.batch-toggle input');
-    if(toggle)toggle.checked=false;
+    batchMode=false;
     syncSelection?.();
     dismissPanel?.();
   }
@@ -380,14 +379,18 @@
     const mailbox=tools?.closest('.mailbox'), form=mailbox?.querySelector('#search');
     if(!form||!head)return;
     const key=scope();
-    if(searchForm!==form||selectionScope!==key||!canWrite())selected.clear();
+    if(searchForm!==form||selectionScope!==key||!canWrite()){
+      selected.clear();batchMode=false;
+    }
     searchForm=form;
     selectionScope=key;
     closeMenu();
     menu=syncSelection=refresh=null;
     tools.replaceChildren();
     head.replaceChildren();
-    const toggleLabel=form.querySelector('.batch-toggle');
+    const prior=form.querySelector('.batch-disclosure');
+    const restoreFocus=prior?.contains(document.activeElement);
+    prior?.remove();
     const addresses=new Map(items.map(item=>[item.address,item]));
     const rows=Array.from(head.closest('table').querySelectorAll('tr[data-email]'),row=>({
       email:row.dataset.email.toLowerCase(),box:row.querySelector('.batch-check'),
@@ -395,19 +398,15 @@
     }));
     effects(rows,force,true);
     if(!canWrite()){
-      toggleLabel?.remove();
       mailbox.classList.remove('batch-mode');
       return;
     }
-    const toggle=toggleLabel?.querySelector('input')||check(form,tr('显示批量操作','Show batch actions'));
-    toggle.parentElement.classList.add('batch-toggle');
-    toggle.setAttribute('aria-controls','batchTools');
     const title=tr('本页全选','Select page');
     const all=check(head,title,false), mobile=check(tools,title);
     const count=add(tools,'strong');
     count.setAttribute('aria-live','polite');
     const clear=control(tools,tr('取消选择','Deselect all'),'link');
-    const root=add(tools,'div','','batch-disclosure');
+    const root=add(form,'div','','batch-disclosure');
     const trigger=control(root,tr('批量操作','Batch actions'),'primary');
     const options=add(root,'div','','batch-menu');
     options.id='batchMenu';options.hidden=true;
@@ -416,16 +415,17 @@
     menu={root,trigger,options};
     const open=control(options,tr('批量应用模板','Apply templates'));
     const reset=control(options,tr('批量重置密码','Reset passwords'),'danger');
+    const hide=control(options,tr('隐藏批量操作','Hide batch actions'));
     for(const row of rows) {
       row.box.replaceChildren();
       row.input=check(row.box,row.email,false);
       row.input.onchange=()=>set([row.email],row.input.checked);
     }
     function enabled() {
-      return canWrite()&&toggle.checked&&form.isConnected&&selectionScope===key&&key===scope();
+      return canWrite()&&batchMode&&form.isConnected&&selectionScope===key&&key===scope();
     }
     function sync() {
-      const visible=canWrite()&&toggle.checked;
+      const visible=canWrite()&&batchMode;
       mailbox.classList.toggle('batch-mode',visible);
       let n=0;
       for(const {email,input} of rows) {
@@ -436,8 +436,8 @@
       all.indeterminate=mobile.indeterminate=n>0 && n<rows.length;
       all.disabled=mobile.disabled=!rows.length;
       count.textContent=tr(`已选 ${selected.size}（含其他页）`,`${selected.size} selected across pages`);
-      trigger.disabled=clear.disabled=!selected.size;
-      if(!visible||!selected.size)closeMenu();
+      clear.disabled=open.disabled=reset.disabled=!selected.size;
+      if(!visible)closeMenu();
     }
     function set(emails,checked) {
       if(enabled()){
@@ -446,23 +446,21 @@
       }
       sync();
     }
-    toggle.onchange=e=>{
-      e.stopPropagation();
-      if(!toggle.checked)selected.clear();
-      sync();
-    };
     all.onchange=mobile.onchange=e=>set(rows.map(r=>r.email),e.target.checked);
     clear.onclick=()=>{selected.clear();sync();};
     trigger.onclick=()=>{
-      if(!enabled()||!selected.size)return;
+      if(!canWrite()||selectionScope!==key||key!==scope())return;
       if(!options.hidden)return closeMenu();
+      batchMode=true;sync();
       options.hidden=false;
       trigger.setAttribute('aria-expanded','true');
     };
-    open.onclick=()=>{closeMenu(true);if(enabled())openBatch();};
-    reset.onclick=()=>{closeMenu(true);if(enabled())resetPasswords([...selected]);};
+    open.onclick=()=>{closeMenu(true);if(enabled()&&selected.size)openBatch();};
+    reset.onclick=()=>{closeMenu(true);if(enabled()&&selected.size)resetPasswords([...selected]);};
+    hide.onclick=()=>{closeMenu(true);batchMode=false;selected.clear();sync();};
     syncSelection=sync;
     refresh=()=>{sync();effects(rows,true);};
     sync();
+    if(restoreFocus)trigger.focus({preventScroll:true});
   };
 })();
