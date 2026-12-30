@@ -1,11 +1,11 @@
 'use strict';
 
 (() => {
-  const selected=new Set(), max=100, maxScript=60000;
-  let panel, dismissPanel, menu, syncSelection, refresh, searchForm, selectionScope, selectionVisible=false, generation=0;
+  const selected=new Map(), max=100, maxScript=60000;
+  let panel, dismissPanel, syncSelection, refresh, searchForm, selectionScope, hiding=false, generation=0;
   const canWrite=()=>state?.authenticated && state.readOnly===false;
   const scope=()=>JSON.stringify([pemSite.id,state?.sessionId,state?.site,state?.manager,state?.server,state?.admin,query,
-    filters.status,filters.role,filters.sort,[...filters.hosts].sort()]);
+    filters.status,filters.role,filters.sort,filters.showHidden,[...filters.hosts].sort()]);
   const uncertain=()=>tr('结果未确认，请核查后再操作。','Unconfirmed. Verify before taking further action.');
   const skipped=()=>tr('未提交','Not submitted');
   const errorMessage=error=>typeof error==='string'&&error?error:tr('未收到有效结果。','No valid result received.');
@@ -57,12 +57,6 @@
     win.onclose=dismiss;
     return {win,body,close,labelClose,active,dismiss};
   }
-  function targetList(parent,summary,emails,expanded=false) {
-    const targets=add(parent,'details','','batch-target-list');
-    targets.open=expanded;
-    add(targets,'summary',summary);
-    add(targets,'div',emails.join('\n'),'batch-targets');
-  }
   function matchResults(group,items,valid) {
     const matches=new Map(), seen=new Set();
     if(!Array.isArray(items))return matches;
@@ -75,16 +69,6 @@
     }
     return matches;
   }
-  function closeMenu(focus=false) {
-    if(!menu || menu.options.hidden)return;
-    menu.options.hidden=true;
-    menu.trigger.setAttribute('aria-expanded','false');
-    if(focus)menu.trigger.focus();
-  }
-  document.addEventListener('click',e=>{if(menu&&!menu.root.contains(e.target))closeMenu();});
-  document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&menu&&!menu.options.hidden){e.preventDefault();closeMenu(true);}
-  });
   async function effects(rows,force,initial=false) {
     const id=++generation, queue=rows.slice(), lang=tr('zh','en');
     for(const row of rows) row.cell.textContent=tr('读取中…','Loading…');
@@ -115,54 +99,85 @@
 
   async function openBatch() {
     if(panel?.open || !canWrite() || selectionScope!==scope() || !selected.size) return;
-    const emails=[...selected], hosts=[...new Set(emails.map(s=>s.split('@')[1]))];
+    const emails=[...selected.keys()], hosts=[...new Set(emails.map(s=>s.split('@')[1]))];
     const {win,body,close,active,dismiss}=dialog(tr('Sieve 规则','Sieve rules'),'batchTitle','sieve-panel');
-    targetList(body,tr(`已选 ${emails.length} 个邮箱 · ${hosts.length} 个域名（含其他页）`,`${emails.length} mailboxes across ${hosts.length} domains (all pages)`),emails);
-    const editor=add(body,'div','','batch-editor');
-    const modes=add(editor,'fieldset','','batch-rule-modes');
-    modes.setAttribute('aria-label',tr('规则来源','Rule source'));
-    function mode(text) {
-      const label=add(modes,'label');
-      const radio=add(label,'input');
-      radio.type='radio';radio.name='batchRuleSource';
-      add(label,'span',text);
-      return radio;
-    }
-    const templateMode=mode(tr('模板','Templates')), scriptMode=mode(tr('手动脚本','Manual script'));
-    templateMode.checked=true;
-    const templateEditor=add(editor,'div','','batch-template-editor');
-    const message=add(templateEditor,'p',tr('正在查找共有模板…','Loading shared templates…'),'hint');
+    add(body,'p',tr(`已选 ${emails.length} 个邮箱 · ${hosts.length} 个域名`,`${emails.length} mailboxes across ${hosts.length} domains`),'batch-target-count');
+    const editor=add(body,'section','','batch-editor');
+    add(editor,'h3',tr('模板','Templates'));
+    const message=add(editor,'p',tr('正在查找共有模板…','Loading shared templates…'),'hint');
     message.setAttribute('role','status');
-    const list=add(templateEditor,'div','','batch-options');
-    const scriptLabel=add(editor,'label','','batch-script-label');
-    add(scriptLabel,'span',tr('Sieve 脚本','Sieve script'));
-    const script=add(scriptLabel,'textarea');
+    const list=add(editor,'div','','checks batch-options');
+    const scriptHead=add(editor,'div','','between batch-script-head');
+    const scriptLabel=add(scriptHead,'label',tr('Sieve 脚本','Sieve script'));
+    scriptLabel.htmlFor='batchScript';
+    const targetLabel=add(scriptHead,'label','','batch-preview-target');
+    const label=tr('预览邮箱','Preview mailbox');
+    const target=add(targetLabel,'select');
+    target.setAttribute('aria-label',label);
+    const script=add(editor,'textarea','','batch-script');
+    script.id=scriptLabel.htmlFor;
     script.maxLength=maxScript;
-    script.required=true;
     script.spellcheck=false;
-    script.rows=5;
+    script.rows=7;
     script.dir='ltr';
-    const hint=add(scriptLabel,'small',tr('为所选邮箱使用同一份脚本。','Use the same script for all selected mailboxes.'));
+    const hint=add(editor,'small','','hint');
     hint.id='batchScriptHint';
+    hint.setAttribute('aria-live','polite');
     script.setAttribute('aria-describedby',hint.id);
     const preview=control(body,tr('逐个预览','Preview each mailbox'),'primary batch-preview');
     const output=add(body,'section','','batch-output');
-    let shared=[], options=[];
+    let shared=[], options=[], draft='', renderSequence=0;
+    const rendered=new Map();
     function source() {
-      if(scriptMode.checked)return script.value.trim()&&script.value.length<=maxScript?{script:script.value}:null;
       const selection=shared.filter((r,i)=>options[i].checked).map(({id,revision})=>({id,revision}));
-      return selection.length?{selection}:null;
+      return selection.length?{selection}:draft.trim()&&draft.length<=maxScript?{script:draft}:null;
     }
     function updatePreview() {
       preview.disabled=editor.inert||!source();
     }
+    function setTargets(selection, value='') {
+      targetLabel.hidden=!selection&&!rendered.size;
+      target.replaceChildren(...(selection?[]:[new Option(tr('手写脚本','Manual script'),'')]),
+        ...(selection?emails:[...rendered.keys()]).map(email=>new Option(email,email)));
+      if([...target.options].some(option=>option.value===value))target.value=value;
+    }
+    async function renderBox() {
+      const id=++renderSequence, rule=source(), email=target.value;
+      script.readOnly=!!email;
+      scriptLabel.textContent=email?tr('脚本预览','Script preview'):tr('手写脚本','Manual script');
+      script.value=email?rendered.get(email)??'':draft;
+      script.scrollTop=0;
+      script.placeholder=email?'':tr('直接输入脚本，或选择上方模板','Write a script or choose a template above');
+      hint.textContent=email?tr('只读 · 显示为此邮箱渲染的脚本。','Read-only · Script rendered for this mailbox.'):
+        tr('未选择模板，可以手写脚本。','No template selected. You can write a script here.');
+      if(!email||rendered.has(email)||!rule?.selection)return;
+      hint.textContent=tr('正在渲染脚本…','Rendering script…');
+      try {
+        const data=await api('sieve/preview',{email,...rule});
+        if(id!==renderSequence||!active())return;
+        script.value=data.script;
+        hint.textContent=tr('只读 · 显示为此邮箱渲染的脚本。','Read-only · Script rendered for this mailbox.');
+      } catch(error) {
+        if(id!==renderSequence||!active())return;
+        hint.textContent=tr('预览失败：','Preview failed: ')+errorMessage(error.message);
+      }
+    }
     function invalidate() {
-      scriptLabel.hidden=!scriptMode.checked;
-      templateEditor.hidden=scriptMode.checked;
+      rendered.clear();
+      const selectedTarget=target.value;
+      setTargets(!!source()?.selection,selectedTarget);
       output.replaceChildren();
+      renderBox();
       updatePreview();
     }
-    modes.onchange=list.onchange=script.oninput=invalidate;
+    list.onchange=invalidate;
+    target.onchange=renderBox;
+    script.oninput=()=>{
+      draft=script.value;
+      if(rendered.size){rendered.clear();setTargets(false);}
+      output.replaceChildren();
+      updatePreview();
+    };
     invalidate();
     win.showModal();
     const isFailure=item=>item.ok===false && typeof item.error==='string';
@@ -170,6 +185,9 @@
       if(!active())return dismiss();
       const rule=source();
       if(preview.disabled||!rule)return;
+      const selectedTarget=target.value;
+      renderSequence++;
+      rendered.clear();
       output.replaceChildren();
       preview.disabled=editor.inert=true;
       const progress=add(output,'p','','batch-progress');
@@ -194,13 +212,24 @@
           }
           ready.push(email);
           tickets.set(email,item.ticket);
-          const details=add(results,'details');
-          labels.set(email,add(details,'summary',email));
-          add(details,'pre',item.script);
-          details.open=ready.length===1;
+          rendered.set(email,item.script);
+          const row=add(results,'div','','batch-result');
+          labels.set(email,row);
+          const view=control(row,email,'link');
+          view.disabled=true;
+          view.onclick=()=>{
+            target.value=email;
+            labelChoice(target);
+            renderBox();
+            script.focus({preventScroll:true});
+            script.scrollIntoView({block:'nearest'});
+          };
         }
       }
+      setTargets(!!rule.selection,selectedTarget);
+      renderBox();
       editor.inert=false;
+      results.querySelectorAll('button').forEach(button=>button.disabled=false);
       updatePreview();
       const previewFailed=emails.length-ready.length;
       progress.textContent=tr(`可覆盖 ${ready.length} · 预览失败并跳过 ${previewFailed}`,`${ready.length} ready · ${previewFailed} failed preview and skipped`);
@@ -214,7 +243,7 @@
         if(!active())return dismiss();
         if(!confirm.checked || apply.disabled)return;
         close.disabled=apply.disabled=confirm.disabled=editor.inert=preview.disabled=true;
-        results.querySelectorAll('details').forEach(d=>d.open=false);
+        results.querySelectorAll('button').forEach(button=>button.disabled=true);
         let success=0, failed=0, unknown=0, submitted=0;
         while(submitted<ready.length&&!unknown) {
           const group=ready.slice(submitted,submitted+5);
@@ -254,10 +283,14 @@
       const templates=(await api('domains')).templates||{};
       if(!active())return dismiss();
       shared=(templates[hosts[0]]||[]).filter(r=>hosts.every(h=>templates[h]?.some(t=>t.id===r.id && t.revision===r.revision)));
-      options=shared.map((r,i)=>check(list,`${i+1}. ${r.name}`));
+      options=shared.map((r,i)=>{
+        const input=check(list,`${i+1}. ${r.name}`);
+        if(r.default)add(input.parentElement,'small',tr('默认','Default'),'badge');
+        return input;
+      });
       message.textContent=shared.length?
-        tr('按模板库顺序合并，可多选。stop; 会跳过后续规则。','Select one or more templates in library order. stop; skips subsequent rules.'):
-        tr('所选域名没有共有模板。可切换到手动脚本。','The selected domains have no shared templates. You can switch to a manual script.');
+        tr('按模板库顺序执行，可多选。stop; 会跳过后续规则。','Templates run in library order. Select one or more. stop; skips subsequent rules.'):
+        tr('所选域名没有共有模板，可直接编写脚本。','The selected domains have no shared templates. You can write a script here.');
       updatePreview();
     } catch(error) {
       if(!active())return dismiss();
@@ -298,8 +331,11 @@
       rows.length=0;
     });
     add(body,'p',tr('旧密码将立即失效，邮箱登录会话将结束。新密码仅显示一次，请在关闭前妥善保存。','Old passwords will stop working and mailbox sessions will end. Save the new passwords before closing this one-time view.'),'batch-reset-note');
-    const prompt=add(body,'section','','batch-editor');
-    targetList(prompt,tr(`已选 ${n} 个邮箱（含其他页），管理员将跳过`,`${n} selected across pages; administrators will be skipped`),emails,n===1);
+    const prompt=add(body,'section','','batch-reset-prompt');
+    add(prompt,'h3',tr(`已选 ${n} 个邮箱`,`${n} selected mailboxes`));
+    add(prompt,'p',tr('管理员邮箱将跳过。','Administrator mailboxes will be skipped.'),'hint');
+    const addresses=add(prompt,'ul','','batch-reset-targets');
+    for(const email of emails)add(addresses,'li',email);
     const confirmation=add(prompt,'div','','batch-confirm');
     const confirm=check(confirmation,tr('确认生成新的随机密码，操作无法撤销。','Generate new random passwords. This cannot be undone.'));
     const apply=control(confirmation,tr(`确认重置 (${n})`,`Confirm reset (${n})`),'danger');
@@ -402,15 +438,16 @@
 
   function clearBatch() {
     selected.clear();
-    selectionVisible=canWrite();
-    closeMenu();
     syncSelection?.();
     dismissPanel?.();
   }
+  window.refreshBatchScope=()=>{
+    if(selectionScope&&(!searchForm?.isConnected||selectionScope!==scope()||!canWrite()))clearBatch();
+  };
   window.resetBatch=()=>{
     generation++;
     clearBatch();
-    menu=syncSelection=refresh=searchForm=selectionScope=null;
+    syncSelection=refresh=searchForm=selectionScope=null;
   };
   window.addEventListener('pagehide',clearBatch);
   window.initBatch=(items,force=false)=>{
@@ -418,110 +455,91 @@
     const mailbox=tools?.closest('.mailbox'), form=mailbox?.querySelector('#search');
     if(!form||!head)return;
     const key=scope();
-    if(searchForm!==form||selectionScope!==key||!canWrite()){
-      selected.clear();selectionVisible=canWrite();
-    }
+    if(searchForm!==form||selectionScope!==key||!canWrite())clearBatch();
     searchForm=form;
     selectionScope=key;
-    closeMenu();
-    menu=syncSelection=refresh=null;
-    const focused=document.activeElement;
-    const focusTools=tools.contains(focused);
+    syncSelection=refresh=null;
+    const focusTools=tools.contains(document.activeElement);
     tools.replaceChildren();
     head.replaceChildren();
-    const prior=form.querySelector('.batch-disclosure');
-    const focusMenu=prior?.contains(focused);
-    prior?.remove();
     const addresses=new Map(items.map(item=>[item.address,item]));
     const rows=Array.from(head.closest('table').querySelectorAll('tr[data-email]'),row=>({
       email:row.dataset.email.toLowerCase(),box:row.querySelector('.batch-check'),
-      cell:row.querySelector('.batch-effect'),effect:addresses.get(row.dataset.email)?.effect
+      cell:row.querySelector('.batch-effect'),effect:addresses.get(row.dataset.email)?.effect,
+      hidden:addresses.get(row.dataset.email)?.hidden===true
     }));
     effects(rows,force,true);
     tools.hidden=!canWrite();
-    if(!canWrite()){
-      mailbox.classList.remove('batch-mode');
-      return;
-    }
+    mailbox.classList.toggle('batch-mode',canWrite());
+    if(!canWrite())return;
     tools.setAttribute('role','group');
     tools.setAttribute('aria-label',tr('邮箱选择','Mailbox selection'));
-    const toggle=control(tools,tr('选择邮箱','Select mailboxes'),'batch-selection-toggle');
     const bar=add(tools,'div','','batch-selection');
-    bar.id='batchSelection';
-    toggle.setAttribute('aria-controls',bar.id);
-    const title=tr('本页全选','Select page');
-    const all=check(head,title,false), pageSelection=check(bar,title);
+    const select=add(bar,'div','','batch-select-controls');
+    const all=check(head,tr('全选当前页','Select all on this page'),false);
+    const pageSelection=check(select,tr('全选','Select all'));
+    const clear=control(select,tr('取消选择','Deselect all'));
     const count=add(bar,'strong','','batch-count');
     count.setAttribute('role','status');
-    const clear=control(bar,tr('取消选择','Deselect all'),'batch-clear');
-    const savedCount=add(tools,'strong','','batch-count batch-saved-count');
-    savedCount.setAttribute('role','status');
-    const root=add(form,'div','','batch-disclosure');
-    const trigger=control(root,tr('操作','Actions'),'primary');
-    const options=add(root,'div','','batch-menu');
-    options.id='batchMenu';options.hidden=true;
-    trigger.setAttribute('aria-controls',options.id);
-    trigger.setAttribute('aria-expanded','false');
-    menu={root,trigger,options};
-    const hide=control(options,tr('隐藏','Hide'));
-    const reset=control(options,tr('重置密码','Reset passwords'),'danger');
-    const open=control(options,tr('Sieve 规则','Sieve rules'));
+    const actions=add(tools,'div','','batch-actions');
+    const hide=control(actions,tr('隐藏','Hide'));
+    const reset=control(actions,tr('重置密码','Reset passwords'),'danger');
+    const open=control(actions,tr('Sieve 规则','Sieve rules'));
     for(const row of rows) {
-      row.box.replaceChildren();
+      if(selected.has(row.email))selected.set(row.email,row.hidden);
       row.input=check(row.box,row.email,false);
-      row.input.onchange=()=>set([row.email],row.input.checked);
+      row.input.onchange=()=>set([row],row.input.checked);
     }
     function inScope() {
-      return canWrite()&&form.isConnected&&selectionScope===key&&key===scope();
+      return canWrite()&&form.isConnected&&tools.contains(actions)&&selectionScope===key&&key===scope();
+    }
+    function allHidden() {
+      return selected.size>0&&[...selected.values()].every(Boolean);
     }
     function sync() {
-      const visible=canWrite()&&selectionVisible;
-      mailbox.classList.toggle('batch-mode',visible);
-      toggle.setAttribute('aria-expanded',String(visible));
-      bar.hidden=!visible;
-      savedCount.hidden=visible||!selected.size;
       let n=0;
       for(const {email,input} of rows) {
         input.checked=selected.has(email);
         if(input.checked)n++;
+        input.disabled=hiding;
       }
       all.checked=pageSelection.checked=n>0 && n===rows.length;
       all.indeterminate=pageSelection.indeterminate=n>0 && n<rows.length;
-      all.disabled=pageSelection.disabled=!rows.length;
+      all.disabled=pageSelection.disabled=hiding||!rows.length;
       const text=tr(`已选 ${selected.size} 个（含其他页）`,`${selected.size} selected across pages`);
-      if(count.textContent!==text)count.textContent=savedCount.textContent=text;
-      clear.disabled=open.disabled=reset.disabled=!selected.size;
-      hide.disabled=!visible;
+      if(count.textContent!==text)count.textContent=text;
+      hide.textContent=allHidden()?tr('取消隐藏','Unhide'):tr('隐藏','Hide');
+      clear.disabled=open.disabled=reset.disabled=hide.disabled=hiding||!selected.size;
     }
-    function set(emails,checked) {
-      if(inScope()&&selectionVisible){
-        if(checked && new Set([...selected,...emails]).size>max)notify(tr(`最多可选择 ${max} 个邮箱`,`Select up to ${max} mailboxes`),true);
-        else for(const email of emails)checked?selected.add(email):selected.delete(email);
+    function set(items,checked) {
+      if(inScope()&&!hiding){
+        if(checked && new Set([...selected.keys(),...items.map(row=>row.email)]).size>max)notify(tr(`最多可选择 ${max} 个邮箱`,`Select up to ${max} mailboxes`),true);
+        else for(const {email,hidden} of items)checked?selected.set(email,hidden):selected.delete(email);
       }
       sync();
     }
-    all.onchange=pageSelection.onchange=e=>set(rows.map(r=>r.email),e.target.checked);
-    toggle.onclick=()=>{if(inScope()){selectionVisible=!selectionVisible;sync();}};
+    all.onchange=pageSelection.onchange=e=>set(rows,e.target.checked);
     clear.onclick=()=>{if(inScope()){selected.clear();sync();}};
-    trigger.onclick=()=>{
-      if(!inScope())return;
-      if(!options.hidden)return closeMenu();
-      options.hidden=false;
-      trigger.setAttribute('aria-expanded','true');
-    };
-    open.onclick=()=>{closeMenu(true);if(inScope()&&selected.size)openBatch();};
-    reset.onclick=()=>{closeMenu(true);if(inScope()&&selected.size)resetPasswords([...selected]);};
-    hide.onclick=()=>{
-      if(!inScope())return;
-      closeMenu();
-      selectionVisible=false;
+    open.onclick=()=>{if(inScope()&&selected.size)openBatch();};
+    reset.onclick=()=>{if(inScope()&&selected.size)resetPasswords([...selected.keys()]);};
+    hide.onclick=async()=>{
+      if(!inScope()||!selected.size||hiding)return;
+      const emails=[...selected.keys()], hidden=!allHidden(), current=serial;
+      hiding=true;
       sync();
-      toggle.focus();
+      try {
+        await api('boxes/hidden',{emails,hidden});
+        if(current!==serial||!canWrite()||key!==scope())return;
+        for(const email of emails)selected.delete(email);
+        syncSelection?.();
+        await mailboxes($('#view'),current);
+        if(current===serial&&key===scope())notify(hidden?tr('所选邮箱已隐藏','Selected mailboxes hidden'):tr('所选邮箱已取消隐藏','Selected mailboxes unhidden'));
+      }catch(error){if(current===serial&&key===scope())failure(error);}
+      finally{hiding=false;syncSelection?.();}
     };
     syncSelection=sync;
     refresh=()=>{sync();effects(rows,true);};
     sync();
-    if(focusMenu)trigger.focus({preventScroll:true});
-    if(focusTools)toggle.focus({preventScroll:true});
+    if(focusTools)pageSelection.focus({preventScroll:true});
   };
 })();

@@ -1,7 +1,7 @@
 'use strict';
 let filters, ruleHost='', focusedRule='', ruleSnapshot='', samples=[], popup, healthSerial=0;
 function resetFilters(host='') {
-  filters={hosts:host?[host]:[],status:'',role:'',sort:'address'};
+  filters={hosts:host?[host]:[],status:'',role:'',sort:'address',showHidden:false};
   query=''; page=1;
 }
 function databaseName(backend){
@@ -243,7 +243,9 @@ function canResetPassword(b,email){
 let boxSequence=0;
 async function mailboxes(view,current,force=false,target=page,locate=''){
   const seq=++boxSequence,form=view.querySelector('#search');
+  refreshBatchScope();
   const p=new URLSearchParams({page:target,limit:mailPageSize(),query,status:filters.status,role:filters.role,sort:filters.sort});
+  if(filters.showHidden)p.set('showHidden','1');
   if(locate)p.set('locate',locate);
   filters.hosts.forEach(h=>p.append('domain',h));
   const list=view.querySelector('.mail-list');
@@ -262,7 +264,7 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
   const hosts=summary?.domains.map(d=>`<label><input type="checkbox" name="host" value="${esc(d.name)}" ${filters.hosts.includes(d.name)?'checked':''}><span>${esc(d.name)}</span><b>${esc(data.counts[d.name]??0)}</b></label>`).join('');
   if(!form)view.innerHTML=`<section class="panel mailbox">${heading}
   <form id="search"><div class="searchbar"><input name="query" type="search" value="${esc(query)}" maxlength="254" placeholder="${tr('搜索邮箱地址或名称','Search by address or name')}" aria-label="${tr('搜索邮箱','Search mailboxes')}"><button class="primary" type="submit">${tr('搜索','Search')}</button>${button(tr('重置','Reset'),'clear')}</div>
-  <details class="advanced" ${window.matchMedia('(min-width:50.01rem)').matches||filters.status||filters.role||filters.sort!=='address'?'open':''}><summary>${tr('状态、类型与排序','Status, type and sorting')}${filters.status||filters.role||filters.sort!=='address'?tr(' · 已筛选',' · Filtered'):''}</summary><div class="filterbar">${choose(tr('账号状态','Account status'),'status',[['',tr('全部状态','All statuses')],['active',tr('已启用','Enabled')],['disabled',tr('已停用','Disabled')],['blocked',tr('密码锁定','Password locked')]],filters.status)}${choose(tr('账号类型','Account type'),'role',[['',tr('全部类型','All types')],['admin',tr('管理员','Admin')],['user',tr('普通用户','User')],['redirect',tr('仅转发','Forward only')],['internal',tr('仅内部','Internal only')]],filters.role)}${choose(tr('排序方式','Sort by'),'sort',[['address',tr('按邮箱地址','Email address')],['created',tr('最近创建','Recently created')],['updated',tr('最近更新','Recently updated')]],filters.sort)}</div></details>
+  <details class="advanced" ${window.matchMedia('(min-width:50.01rem)').matches||boxFiltersActive()?'open':''}><summary>${boxFilterSummary()}</summary><div class="filterbar">${choose(tr('账号状态','Account status'),'status',[['',tr('全部状态','All statuses')],['active',tr('已启用','Enabled')],['disabled',tr('已停用','Disabled')],['blocked',tr('密码锁定','Password locked')],['hidden',tr('已隐藏','Hidden')]],filters.status)}${choose(tr('账号类型','Account type'),'role',[['',tr('全部类型','All types')],['admin',tr('管理员','Admin')],['user',tr('普通用户','User')],['redirect',tr('仅转发','Forward only')],['internal',tr('仅内部','Internal only')]],filters.role)}${choose(tr('排序方式','Sort by'),'sort',[['address',tr('按邮箱地址','Email address')],['created',tr('最近创建','Recently created')],['updated',tr('最近更新','Recently updated')]],filters.sort)}</div><label class="check batch-show-hidden"><input type="checkbox" name="showHidden" ${filters.showHidden?'checked':''} ${filters.status==='hidden'?'disabled':''}>${tr('包括已隐藏邮箱','Include hidden mailboxes')}</label></details>
   <div class="host-filter"><small>${tr('域名 · 可多选','Domains · Select multiple')}</small><div class="row"><button type="button" data-do="allHosts" aria-pressed="${!filters.hosts.length}">${tr('全部','All')}</button>${hosts}</div></div></form>
   <div id="batchTools"></div><div class="mail-list"></div></section>`;
   else{
@@ -279,7 +281,7 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
     <td><button type="button" class="link address" data-do="edit">${esc(b.address)}</button></td><td>${esc(b.name||tr('未设置名称','No name'))}</td>
     <td>${boxBadge(b.super_admin?'super':b.domain_admin?'admin':'user',roleName(b))}</td>
     <td>${b.redirect_only?boxBadge('redirect',tr('仅转发','Forward only')):b.internal_only?boxBadge('internal',tr('仅内部','Internal only')):boxBadge('boxes',tr('标准邮箱','Standard'))}</td>
-    <td class="batch-effect"></td><td>${statusMark(b)}</td><td>${esc(dayText(b.created)||'—')}</td>
+    <td class="batch-effect"></td><td>${statusMark(b)}${b.hidden?`<small>${stamp(tr('已隐藏','Hidden'),'neutral')}</small>`:''}</td><td>${esc(dayText(b.created)||'—')}</td>
     <td><div class="row">${button(b.pinned?tr('取消置顶','Unpin'):tr('置顶','Pin'),b.pinned?'unpinBox':'pinBox','',b.pinned?'primary':'')}${button(state.readOnly?tr('详情','Details'):tr('编辑','Edit'),'edit')}${state.webmailEnabled&&!b.disabled&&!b.redirect_only&&(!b.super_admin||b.address===state.admin)?button('WebMail','mailLogin','external-link'):''}${canResetPassword(b,b.address)?button(tr('重置密码','Reset password'),'resetPassword','','danger'):''}${!b.super_admin?button(b.disabled?tr('启用','Enable'):tr('停用','Disable'),b.disabled?'enable':'disable'):''}</div></td></tr>`).join('')}</tbody></table>`;
   results.scrollLeft=left;
   while(results.nextElementSibling)results.nextElementSibling.remove();
@@ -294,16 +296,24 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
     results.querySelectorAll('tbody tr')[index]?.querySelector('[data-do=unpinBox]')?.focus();
   }
 }
+function boxFiltersActive(){
+  return filters.status||filters.role||filters.sort!=='address'||filters.showHidden;
+}
+function boxFilterSummary(){
+  return tr('状态、类型与排序','Status, type and sorting')+(boxFiltersActive()?tr(' · 已筛选',' · Filtered'):'');
+}
 function clearSearch(f){
   f.elements.query.value='';
+  f.elements.showHidden.checked=false;
   f.querySelectorAll('select').forEach(el=>{el.selectedIndex=0;labelChoice(el);});
   f.querySelectorAll('[name=host]').forEach(el=>el.checked=false);
 }
 async function searchBoxes(f){
   const data=new FormData(f);page=1;query=data.get('query').trim();
-  filters={hosts:data.getAll('host'),status:data.get('status'),role:data.get('role'),sort:data.get('sort')};
+  filters={hosts:data.getAll('host'),status:data.get('status'),role:data.get('role'),sort:data.get('sort'),showHidden:f.elements.showHidden.checked};
+  f.elements.showHidden.disabled=filters.status==='hidden';
   f.querySelector('[data-do=allHosts]').setAttribute('aria-pressed',!filters.hosts.length);
-  f.querySelector('summary').textContent=tr('状态、类型与排序','Status, type and sorting')+(filters.status||filters.role||filters.sort!=='address'?tr(' · 已筛选',' · Filtered'):'');
+  f.querySelector('summary').textContent=boxFilterSummary();
   await mailboxes($('#view'),serial);
 }
 function trend(rows){

@@ -109,6 +109,29 @@ def register_pins(app, field, flag, lock):
                 db.execute(delete(models().Setting).where(models().Setting.name == key))
         return dict(pinned=pinned)
 
+    @app.post('/api/boxes/hidden')
+    def hide_mailboxes():
+        if 'hidden' not in g.body:
+            raise Problem(tr('请指定隐藏状态。', 'Specify the visibility.'))
+        hidden = flag('hidden')
+        emails = g.body.get('emails')
+        if not isinstance(emails, list) or not 1 <= len(emails) <= 100 or not all(isinstance(s, str) for s in emails):
+            raise Problem(tr('请选择 1 至 100 个邮箱。', 'Select 1 to 100 mailboxes.'))
+        emails = list(dict.fromkeys(address(s) for s in emails))
+        with lock, Session.begin() as db:
+            scope = sync_scope(db)
+            for email in emails:
+                row = db.get(Snapshot, (scope, 'mailbox', email))
+                if not row:
+                    raise Problem(tr('邮箱已移除，请刷新邮箱列表。', 'Mailbox removed. Refresh the mailbox list.'), 409)
+                key = 'hide:' + digest(scope + ':' + email)[:40]
+                if hidden:
+                    created = json.loads(decrypt(row.data)).get('created')
+                    save(db, key, encrypt(json.dumps([scope, email, created])))
+                else:
+                    db.execute(delete(models().Setting).where(models().Setting.name == key))
+        return dict(hidden=hidden)
+
 
 def mailbox_pins(mailboxes):
     pins = set()
@@ -126,6 +149,19 @@ def mailbox_pins(mailboxes):
     return pins
 
 
+def mailbox_hidden(mailboxes):
+    setting = models().Setting
+    with Session() as db:
+        scope = sync_scope(db)
+        entries = db.scalars(select(setting.value).where(setting.name.like('hide:%')))
+        hidden = set()
+        for raw in entries:
+            saved_scope, email, created = json.loads(decrypt(raw))
+            if saved_scope == scope and email in mailboxes and mailboxes[email].get('created') == created:
+                hidden.add(email)
+        return hidden
+
+
 def list_boxes(mailboxes, args, pins=()):
     page = args.get('page', type=int) if 'page' in args else 1
     limit = args.get('limit', type=int) if 'limit' in args else 15
@@ -136,16 +172,24 @@ def list_boxes(mailboxes, args, pins=()):
     status, role, order = args.get('status', ''), args.get('role', ''), args.get('sort', 'address')
     if page is None or not 1 <= page <= 100000 or len(query) > 254 or order not in ('address', 'created', 'updated'):
         raise Problem('请检查页码、排序和搜索词')
-    if status not in ('', 'disabled', 'active', 'blocked') or role not in ('', 'admin', 'user', 'redirect', 'internal'):
+    if status not in ('', 'disabled', 'active', 'blocked', 'hidden') or role not in ('', 'admin', 'user', 'redirect', 'internal'):
         raise Problem('未知的筛选条件')
+    hidden = mailbox_hidden(mailboxes)
+    show_hidden = args.get('showHidden', '').lower() in ('1', 'true')
     rows, counts = [], {}
     for email, row in mailboxes.items():
         if query and query not in email.casefold() and query not in (row.get('name') or '').casefold():
             continue
+        is_hidden = email in hidden
+        if status == 'hidden':
+            if not is_hidden:
+                continue
+        elif is_hidden and not show_hidden:
+            continue
         host = email.rpartition('@')[2]
         admin = row.get('super_admin') or row.get('domain_admin')
-        if status and not {'disabled': row.get('disabled'), 'active': not row.get('disabled'),
-                           'blocked': row.get('password_blocked')}[status]:
+        if status not in ('', 'hidden') and not {'disabled': row.get('disabled'), 'active': not row.get('disabled'),
+                                               'blocked': row.get('password_blocked')}[status]:
             continue
         if role and not {'admin': admin, 'user': not admin, 'redirect': row.get('redirect_only'),
                          'internal': row.get('internal_only')}[role]:
@@ -163,7 +207,8 @@ def list_boxes(mailboxes, args, pins=()):
         page = next((i // limit + 1 for i, row in enumerate(rows) if row['address'].lower() == locate), page)
     last = max(1, (len(rows) + limit - 1) // limit)
     page = min(page, last)
-    results = [dict(row, pinned=row['address'].lower() in pins) for row in rows[(page - 1) * limit:page * limit]]
+    results = [dict(row, pinned=row['address'].lower() in pins, hidden=row['address'].lower() in hidden)
+               for row in rows[(page - 1) * limit:page * limit]]
     return dict(results=results, limit=limit, last_page=last, results_count=len(rows),
                 page=page, counts=counts, disabled=sum(bool(r['disabled']) for r in rows),
                 admins=sum(bool(r['super_admin'] or r['domain_admin']) for r in rows))
