@@ -162,6 +162,28 @@ def blocked(db):
         raise Problem('此地址已被封禁，请联系服务器管理员', 403)
 
 
+SESSION_MAX = 8 * 3600
+SESSION_IDLE = 30 * 60
+
+
+def session_problem(login, ip, only, now):
+    if not login:
+        return 'missing'
+    if login.ip != ip:
+        return 'ip_changed'
+    if login.issued + SESSION_MAX <= now:
+        return 'expired'
+    if login.last_seen + SESSION_IDLE <= now:
+        return 'idle'
+    if only and login.via != 'passkey':
+        return 'passkey_required'
+    return ''
+
+
+def session_marker():
+    return digest('console-view:' + g.sid)[:32]
+
+
 app.teardown_request(sites.release_site)
 
 
@@ -201,16 +223,19 @@ def protect():
         g.admin = value(db, 'admin') if g.site else ''
         g.only = passkey_only(db)
         g.login = db.get(ConsoleLogin, g.sid) if g.manager else None
-        if g.login:
-            if g.login.ip != g.ip or g.login.issued + 28800 <= now or g.login.last_seen + 1800 <= now or (g.only and g.login.via != 'passkey'):
-                g.login = None
-            elif now - g.login.last_seen >= 60 and request.endpoint != 'sync_status':
-                g.login.last_seen = now
+        reason = session_problem(g.login, g.ip, g.only, now)
+        if reason:
+            g.login = None
+        elif request.headers.get('X-PEM-Session', session_marker()) != session_marker():
+            return jsonify(error=tr('登录账户已切换，请刷新页面。', 'Session changed. Reload the page.'), sessionError='changed'), 409
+        elif now - g.login.last_seen >= 60 and not (request.endpoint == 'sync_status' and request.args.get('brief') == '1'):
+            g.login.last_seen = now
         if not delegated:
             if request.endpoint in ('state', 'setup', 'login', 'options', 'finish'):
                 return
             if not g.login:
-                raise Problem('请先登录', 401)
+                message = tr('访问 IP 已变化，请重新登录并检查反向代理配置。', 'Client IP changed. Sign in again and check your reverse proxy.') if reason == 'ip_changed' else tr('会话已过期，请重新登录。', 'Session expired. Sign in again.')
+                return jsonify(error=message, sessionError=reason), 401
             if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session'):
                 raise Problem(tr('请先添加邮局。', 'Add a mail server first.'), 409)
 
@@ -291,8 +316,7 @@ def home():
         with Session() as db:
             login = db.get(ConsoleLogin, g.sid)
             now = time.time()
-            if (login and login.ip == g.ip and login.issued + 28800 > now and login.last_seen + 1800 > now
-                    and (not passkey_only(db) or login.via == 'passkey')):
+            if not session_problem(login, g.ip, passkey_only(db), now):
                 ids = [row['id'] for row in site_list(db)]
                 if ids:
                     site = request.args.get('site')
@@ -309,7 +333,8 @@ def state():
                     webmailEnabled=g.webmail_enabled, title=value(db, 'page_title') if g.site else '')
         if g.login:
             first = not db.get(Site, 'default')
-            data.update(**g.modules, manager=g.manager, keys=keys, via=g.login.via, localTest=local_testing(),
+            data.update(**g.modules, manager=g.manager, sessionId=session_marker(), clientIp=g.ip,
+                        keys=keys, via=g.login.via, localTest=local_testing(),
                         serverCA=bool(site_env('PEM_CA')), newServerCA=first and bool(os.getenv('PEM_CA')),
                         suggestedServer=os.getenv('PEM_SETUP_SERVER', '') if first else '',
                         newMailDefaults=sites.mail_defaults() if first and g.webmail_enabled else {},
@@ -331,12 +356,12 @@ def state():
 def new_session(db, via):
     now = int(time.time())
     token = secrets.token_urlsafe(32)
-    db.execute(delete(ConsoleLogin).where((ConsoleLogin.token == g.sid) | (ConsoleLogin.issued <= now - 28800) | (ConsoleLogin.last_seen <= now - 1800)))
+    db.execute(delete(ConsoleLogin).where((ConsoleLogin.token == g.sid) | (ConsoleLogin.issued <= now - SESSION_MAX) | (ConsoleLogin.last_seen <= now - SESSION_IDLE)))
     db.add(ConsoleLogin(token=digest(token), ip=g.ip, issued=now, verified=now, last_seen=now, via=via))
     db.execute(delete(Attempt).where(Attempt.ip == g.ip))
     log(db, g.ip, '通行密钥登录' if via == 'passkey' else '密码登录')
     response = jsonify(ok=True, site=current_site.get())
-    response.set_cookie(COOKIE, token, secure=SECURE, httponly=True, samesite='Strict', max_age=28800)
+    response.set_cookie(COOKIE, token, secure=SECURE, httponly=True, samesite='Strict', max_age=SESSION_MAX)
     return response
 
 

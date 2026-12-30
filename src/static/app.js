@@ -119,11 +119,13 @@ async function requestApi(path, body, signal, force) {
   const headers={'X-PEM-Lang':language,'X-PEM-Timezone':displayZone};
   if(force&&body===undefined)headers['X-PEM-Refresh']='1';
   if(pemSite.id&&!['setup','login','logout'].includes(path)&&!path.startsWith('passkey/'))headers['X-PEM-Site']=pemSite.id;
+  const current=serial,session=state;
+  if(session?.sessionId&&!['state','setup','login'].includes(path))headers['X-PEM-Session']=session.sessionId;
   const options=body===undefined?{cache:'no-store',headers,signal}:{method:'POST',headers:{...headers,'Content-Type':'application/json','X-PEM':'1'},body:JSON.stringify(body),signal};
-  const current=serial;
   for(let attempt=0;;attempt++){
     const r=await fetch('/api/'+path,options);
     const data=await r.json().catch(()=>({error:`${tr('请求失败','Request failed')} (${r.status})`}));
+    if(session!==state)throw new Error(tr('会话已切换，请重试。','Session changed. Try again.'));
     if(r.ok){
       if(body&&['account','boxes','sieve','status','monitor','connection/tls','sieve/batch'].includes(path))watchSync(300);
       return data;
@@ -133,10 +135,13 @@ async function requestApi(path, body, signal, force) {
       if(!await reauthenticate()||current!==serial)throw new Error(tr('已取消验证，操作已停止。','Verification cancelled. Action skipped.'));
       continue;
     }
-    const expired=!signal&&r.status===401&&state?.authenticated;
+    const expired=data.sessionError&&[401,409].includes(r.status)&&session?.authenticated;
     const blocked=r.status===403&&/封禁|banned|blocked/i.test(data.error);
     const changed=r.status===409&&(path==='setup'||/邮局已变更|select a connected server again/i.test(data.error));
-    if(current===serial&&path!=='state'&&(expired||blocked||changed))await start();
+    if(current===serial&&path!=='state'&&(expired||blocked||changed)){
+      await start();
+      if(expired&&!state?.authenticated&&$('.login .feedback'))$('.login .feedback').textContent=data.error;
+    }
     if(path==='webmail' && r.status===409 && data.mailboxLogin) return data;
     throw new Error(data.error);
   }
@@ -236,7 +241,7 @@ function securityPanels(){
         <div class="panel"><h2>${tr('通行密钥','Passkeys')}</h2>${hint(/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname)?tr('当前通过 IP 访问。请使用受信任的 HTTPS 域名或 localhost 注册通行密钥。','Use a trusted HTTPS domain or localhost to register a passkey. IP addresses are unsupported.'):tr(`通行密钥仅用于本管理后台。距上次验证超过 ${state.reauthMinutes} 分钟时，添加或移除设备需复核身份。`,`Passkeys belong to this console. Adding or removing a device requires verification after ${state.reauthMinutes} min.`))}
         ${state.keys.map(k=>`<div class="item" data-key="${esc(k.id)}"><strong>${esc(k.name)}</strong>${button(tr('移除','Remove'),'remove','','danger')}</div>`).join('')}
         <form id="register" class="row"><input name="name" placeholder="${tr('设备名称','Device name')}" aria-label="${tr('设备名称','Device name')}" maxlength="80" required>${submit(tr('添加通行密钥','Add passkey'))}</form></div>
-        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('登录方式','Sign-in method')} ${stamp(state.passkeyOnly?tr('仅通行密钥','Passkeys only'):tr('密码或通行密钥','Password or passkey'))}</div>
+        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('当前访问 IP','Current client IP')} <code>${esc(state.clientIp)}</code></div>${hint(tr('后台空闲 30 分钟或登录满 8 小时后需重新登录。更换访问 IP 也会要求重新登录。','Sign in again after 30 minutes of inactivity, 8 hours total or a change of client IP.'))}<div class="item">${tr('登录方式','Sign-in method')} ${stamp(state.passkeyOnly?tr('仅通行密钥','Passkeys only'):tr('密码或通行密钥','Password or passkey'))}</div>
         <form id="reauthWindow">${opField(tr('再次验证间隔（分钟）','Verification window (minutes)'),'reauthMinutes',state.reauthMinutes,'min="1" max="120" required','number')}
           ${hint(tr('可设为 1 至 120 分钟，默认 5 分钟。从 PEM 登录或上次复核开始计时，超时后执行敏感操作需再次验证。','Set 1–120 minutes (default 5). Sensitive actions require verification after this time since PEM sign-in or last verification.'))}
           ${submit(tr('保存复核时间','Save verification window'))}</form>
