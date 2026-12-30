@@ -6,6 +6,7 @@ from http.client import HTTPException, HTTPSConnection
 
 from bs4 import BeautifulSoup
 
+from release import VERSION
 from store import Session, console_save, console_value
 
 
@@ -24,7 +25,7 @@ def _numbers(version):
 def latest():
     conn = HTTPSConnection('poste.io', timeout=8)
     try:
-        conn.request('GET', '/changelog', headers={'Accept': 'text/html', 'User-Agent': 'PosteEmailManager/1.0'})
+        conn.request('GET', '/changelog', headers={'Accept': 'text/html', 'User-Agent': 'PosteEmailManager/' + VERSION.replace(' ', '-')})
         with conn.getresponse() as response:
             if response.status != 200:
                 raise ValueError('changelog response')

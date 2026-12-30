@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import activity
 import collector
-from release import VERSION
+from release import COLLECTOR_VERSION as VERSION
 
 
 FOLDERS = ('log/auth', 'log/delivery', 'queue/smtp', 'queue/submission', 'quarantine')

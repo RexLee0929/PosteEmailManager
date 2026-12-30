@@ -691,7 +691,7 @@
       root.querySelectorAll('[data-zh]').forEach(node=>node.textContent=tr(node.dataset.zh,node.textContent));
       root.querySelectorAll('.wm-brand').forEach(node=>{
         node.title=tr('打开管理后台','Open console');
-        node.innerHTML=`<img src="/static/logo.svg" width="40" height="40" alt=""><div>WebMail<small>${PEM_VERSION} · PosteEmailManager · ${tr('管理后台','Console')}</small></div>`;
+        node.innerHTML=`<img src="/static/logo.svg" width="40" height="40" alt=""><div>WebMail<small>${WEBMAIL_VERSION} · PosteEmailManager · ${tr('管理后台','Console')}</small></div>`;
       });
     }
     el('Compose').innerHTML=icon('edit')+composeLabel;el('Compose').onclick=run(()=>WM.compose());

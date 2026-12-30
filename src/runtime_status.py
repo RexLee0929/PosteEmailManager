@@ -17,7 +17,7 @@ import sync_service
 from language import tr, translate
 from poste import Problem
 from store import Session, models
-from release import VERSION
+from release import COMPONENT_VERSIONS
 
 
 _STARTED = time.monotonic()
@@ -59,7 +59,7 @@ def _component(name, reported=None):
     releases = current_app.config.get('PEM_RELEASES', {})
     release = releases.get(name) if isinstance(releases, dict) else None
     latest = release.get('latest') if isinstance(release, dict) else release
-    version = reported if _version_key(reported) else VERSION
+    version = reported if _version_key(reported) else COMPONENT_VERSIONS[name]
     key = _version_key(latest)
     return dict(version=version, latest=latest if key else None, update=bool(key and key > _version_key(version)))
 

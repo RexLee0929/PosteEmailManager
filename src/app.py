@@ -21,7 +21,7 @@ from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
                                      ResidentKeyRequirement, UserVerificationRequirement)
 
-from release import IMAGE, VERSION
+from release import COMPONENT_VERSIONS, IMAGE, VERSION
 
 if __name__ == '__main__' and len(sys.argv) == 1:
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s PEM %(message)s')
@@ -303,7 +303,8 @@ def internal(error):
 
 @app.get('/release.js')
 def release_script():
-    script = f'const PEM_VERSION={json.dumps(VERSION)}, PEM_IMAGE={json.dumps(IMAGE)};'
+    versions = ', '.join(f'{key.upper()}_VERSION={json.dumps(value)}' for key, value in COMPONENT_VERSIONS.items())
+    script = f'const {versions}, PEM_IMAGE={json.dumps(IMAGE)};'
     return app.response_class(script, mimetype='application/javascript')
 
 
