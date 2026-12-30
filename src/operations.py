@@ -57,21 +57,35 @@ class Admin:
                         'Poste.io 应用密码页面返回 HTTP 404。请在原生后台核对运行版本（2.5.29 起支持）、邮箱和应用密码入口，并检查反向代理是否转发 /admin/box/。如已提交操作，请先核对结果。WebMail 可改用邮箱密码。',
                         'Poste.io app passwords returned HTTP 404. Check the running version (2.5.29 or later), mailbox and app password page in the native admin panel. Check proxy forwarding for /admin/box/. Verify any submitted changes before retrying. WebMail can use the mailbox password.'), 409)
                 if response.status != 200:
+                    if self.controls:
+                        raise operations_cache.control_error('http', response.status)
                     raise Problem(f'邮局后台返回 HTTP {response.status}，请检查版本及权限', 502)
                 body = response.read(3000001)
                 if len(body) > 3000000:
+                    if self.controls:
+                        raise operations_cache.control_error('limit')
                     raise Problem('邮局响应过大，请缩小查询范围', 502)
+                if self.controls and getattr(response, 'length', None):
+                    raise operations_cache.control_error('transport')
                 if raw and (not self.controls or not body.lstrip().startswith(b'<')):
                     return json.loads(body)
                 html = BeautifulSoup(body, 'html.parser', from_encoding='utf-8')
                 if self.controls and (path != '/admin/login' or data is not None) and html.select_one('form input[type=password]'):
                     raise operations_cache.access_denied()
-                if raw:
+                if raw or self.controls and data is None and not redirect and html.select_one('.alert-danger,.invalid-feedback'):
+                    if self.controls:
+                        raise operations_cache.control_error('format')
                     raise Problem('连接邮局后台失败或响应格式不兼容', 502)
                 if redirect or html.select_one('.alert-danger,.invalid-feedback'):
                     raise Problem('邮局未接受操作，请检查权限、参数及邮局版本', 422)
                 return html
-        except (OSError, HTTPException, ValueError) as exc:
+        except (OSError, HTTPException) as exc:
+            if self.controls:
+                raise operations_cache.control_error('transport') from exc
+            raise Problem('连接邮局后台失败或响应格式不兼容', 502) from exc
+        except ValueError as exc:
+            if self.controls:
+                raise operations_cache.control_error('format') from exc
             raise Problem('连接邮局后台失败或响应格式不兼容', 502) from exc
         finally:
             if conn:
@@ -86,7 +100,13 @@ class Admin:
 
     def __enter__(self):
         path = '/admin/login'
-        token = self.token(self.request(path), '_csrf_token')
+        html = self.request(path)
+        try:
+            token = self.token(html, '_csrf_token')
+        except Problem as exc:
+            if self.controls:
+                raise operations_cache.control_error('format') from exc
+            raise
         self.request(path, dict(email=self.client.auth[0], password=self.client.auth[1], _csrf_token=token), redirect=True)
         return self
 
@@ -209,37 +229,188 @@ def queue(admin):
 
 
 LISTS = {'manual': 'blacklist', 'auto': 'blacklist-automatic', 'karma': 'karma'}
+_LIST_PAGES = 100
+_LIST_SECONDS = 30
+_EMPTY_LIST = re.compile(r'(?:no (?:items|records|results|entries|data|bans|blocked IP addresses|matching records)(?: found)?|nothing found)[.!]?', re.I)
+_ID_HEADERS = {'ip', 'ip address', 'ip/network', 'ip/síť', 'identifier', 'guard.ip', 'guard.selector'}
+_LIST_HEADERS = {
+    'manual': ({'priority', 'priorita', 'guard.priority.label'}, {'hits', 'zásahy', 'guard.hits'},
+               {'last seen', 'last hit', 'guard.last_seen'}, {'description', 'comment', 'popis', 'guard.comment'}),
+    'auto': ({'hits', 'zásahy', 'guard.hits'}, {'last seen', 'last hit', 'guard.last_seen'},
+             {'expires', 'expiration', 'expiry', 'expirace', 'guard.expiration'}),
+    'karma': ({'connections', 'spojení', 'guard.connections'}, {'good', 'dobré', 'guard.good'},
+              {'bad', 'špatné', 'guard.bad'}, {'expires', 'expiration', 'expiry', 'expirace', 'guard.expiration'}),
+}
+_ACTION_HEADERS = {'', 'action', 'actions'}
+_COMMENT_HEADERS = {'description', 'comment', 'popis', 'guard.comment'}
+
+
+def _list_identity(value, kind):
+    if len(value) > 80 or '%' in value:
+        raise ValueError()
+    if kind == 'manual' and re.fullmatch(r'AS[1-9][0-9]{0,9}', value, re.I) and int(value[2:]) <= 4294967295:
+        return value.upper()
+    if '/' in value and kind != 'karma':
+        if not re.fullmatch(r'.+/[0-9]{1,3}', value):
+            raise ValueError()
+        return str(ipaddress.ip_network(value, strict=True))
+    ip = ipaddress.ip_address(value)
+    return str(ip) if kind == 'karma' else f'{ip}/{ip.max_prefixlen}'
+
+
+def _list_identifier(cell, kind):
+    ip = cell.select_one('.ip-info .ip, .ip')
+    rich = cell.select_one('.ip-info')
+    text = (ip or rich or cell).get_text(' ', strip=True)
+    if ip is None and rich is not None:
+        text = text.partition(',')[0].strip()
+    _list_identity(text, kind)
+    return text
+
+
+def _list_table(table, kind):
+    columns = len(_LIST_HEADERS[kind]) + 1
+    headers = table.select(':scope > thead > tr > th, :scope > thead > tr > td')
+    body = table.select(':scope > tbody > tr, :scope > tr')
+    if not headers and body:
+        fields = body[0].find_all(['td', 'th'], recursive=False)
+        if fields and all(cell.name == 'th' for cell in fields):
+            headers, body = fields, body[1:]
+    labels = [' '.join(cell.stripped_strings).casefold() for cell in headers]
+    matches = bool(labels and labels[0] in _ID_HEADERS and len(labels) >= columns and all(
+        title in expected for title, expected in zip(labels[1:columns], _LIST_HEADERS[kind])))
+    extra = labels[columns:]
+    action = bool(extra and extra[-1] in _ACTION_HEADERS)
+    if action:
+        extra = extra[:-1]
+    valid_headers = not extra or kind == 'auto' and len(extra) == 1 and extra[0] in _COMMENT_HEADERS
+    result, empty, has_identity = [], False, False
+    for row in body:
+        fields = row.find_all(['th', 'td'], recursive=False)
+        if len(fields) == 1 and _EMPTY_LIST.fullmatch(fields[0].get_text(' ', strip=True)) and matches:
+            if empty or result or fields[0].get('colspan') != str(len(headers)):
+                raise operations_cache.control_error('format')
+            empty = True
+            continue
+        identifier = None
+        if fields:
+            with suppress(ValueError):
+                identifier = _list_identifier(fields[0], kind)
+        has_identity |= identifier is not None
+        if (not identifier or empty or not columns <= len(fields) <= columns + (2 if kind == 'auto' else 1)
+                or any(cell.has_attr('colspan') or cell.has_attr('rowspan') for cell in fields)
+                or matches and (not valid_headers or len(headers) != len(fields))):
+            if matches or has_identity or result:
+                raise operations_cache.control_error('format')
+            continue
+        if headers and not matches:
+            return None
+        cells = [identifier, *(cell.get_text(' ', strip=True) for cell in fields[1:])]
+        counters = 3 if kind == 'karma' else 2 if kind == 'manual' else 1
+        if not headers and not all(re.fullmatch(r'[+\-−]?\d+(?:[.,\s]\d+)*', value) for value in cells[1:counters + 1]):
+            raise operations_cache.control_error('format')
+        if kind == 'auto' and len(fields) == 5 and (action or fields[-1].find('a')):
+            cells.pop()
+        if len(cells) < 5:
+            cells.append('')
+        expires = fields[3 if kind == 'auto' else 4].select_one('abbr[title], time[datetime]') if kind != 'manual' else None
+        if expires:
+            title = expires.get('datetime', expires.get('title', '')).strip()
+            if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: ?(?:Z|UTC|GMT|[+-][0-9]{2}:?[0-9]{2}))?', title):
+                cells[3 if kind == 'auto' else 4] = title
+        mode = '0' if fields[0].select_one('.fa-ban') else '1' if fields[0].select_one('.fa-flag-o') else '2' if fields[0].select_one('.fa-minus') else ''
+        result.append(dict(cells=cells[:5], mode=mode))
+    if matches and not valid_headers or result and len(result) != len(body):
+        raise operations_cache.control_error('format')
+    return result if matches or result else None
 
 
 def _list_rows(html, kind):
-    minimum = 4 if kind == 'auto' else 5
-    candidates = []
-    for table in html.select('table'):
-        rows, empty = [], False
-        headers = table.select(':scope > thead > tr > th, :scope > thead > tr > td')
-        for row in table.select(':scope > tbody > tr, :scope > tr'):
-            fields = row.find_all(['td', 'th'], recursive=False)
-            if fields and all(cell.name == 'th' for cell in fields):
-                headers.extend(fields)
+    section = html.select_one('#result')
+    tables = (section or html).select('table')
+    candidates = [rows for table in tables if (rows := _list_table(table, kind)) is not None]
+    if len(candidates) == 1:
+        return candidates[0]
+    if section and not tables and kind != 'manual':
+        active = html.select_one('.nav-tabs .active a[href], .nav-tabs a.active[href]')
+        if active and active['href'] == '/admin/' + LISTS[kind]:
+            content = [node for node in section.find_all(recursive=False) if node.name != 'nav' or not node.select_one('.pagination')]
+            direct = [text.strip() for text in section.find_all(string=True, recursive=False) if text.strip()]
+            if not content and _EMPTY_LIST.fullmatch(' '.join(direct)):
+                return []
+            if not direct and len(content) == 1 and set(content[0].get('class', ())) & {'alert', 'empty', 'no-results'}:
+                if _EMPTY_LIST.fullmatch(content[0].get_text(' ', strip=True)) and not content[0].select_one('form, script'):
+                    return []
+    raise operations_cache.control_error('format')
+
+
+def _list_url(admin, current, href):
+    if not href or href.startswith('///') or '#' in href or '\\' in href or any(ord(c) <= 32 or ord(c) == 127 for c in href):
+        return None
+    try:
+        link = urlsplit(href)
+        if '..' in link.path.split('/') or '%' in link.path:
+            return None
+        if link.netloc or link.scheme:
+            origin = getattr(getattr(admin, 'client', None), 'endpoint', None)
+            if not origin or (link.scheme or origin.scheme) != origin.scheme or link.username is not None or link.password is not None:
+                return None
+            link_port = 443 if link.port is None else link.port
+            if link.hostname != origin.hostname or link_port != (origin.port or 443):
+                return None
+        return urlsplit(urljoin(current, href))
+    except ValueError:
+        return None
+
+
+def _list_pager(admin, html, base, path, page, query):
+    pages = {}
+    links = html.select('.pagination a, a[rel~=next], link[rel~=next]')
+    if not links:
+        for link in html.select('a[href]'):
+            if not re.fullmatch(r'[1-9][0-9]{0,4}', link.get_text(' ', strip=True)):
                 continue
-            cells = [cell.get_text(' ', strip=True) for cell in fields]
-            if len(cells) == 1 and fields[0].has_attr('colspan') and re.search(
-                    r'\bno (?:items|records|results|entries|data|bans|matching records)\b|\bnothing found\b', cells[0], re.I):
-                if rows or empty or (len(headers) < minimum and fields[0]['colspan'] not in {str(n) for n in range(minimum, 11)}):
-                    break
-                empty = True
-                continue
-            if empty or len(cells) < minimum or not cells[0]:
-                break
-            mode = '0' if row.select_one('.fa-ban') else '1' if row.select_one('.fa-flag-o') else '2' if row.select_one('.fa-minus') else ''
-            rows.append(dict(cells=(cells + [''])[:5], mode=mode))
+            target = _list_url(admin, path, link['href'])
+            if target and (target.path.startswith(base + '/') or target.path.rstrip('/') == base and target.query):
+                links.append(link)
+    for link in links:
+        if link.select_one('.fa-ellipsis-h') or 'dropdown-toggle' in link.get('class', ()):
+            continue
+        if link.get('aria-disabled') == 'true' or 'disabled' in link.get('class', ()) or link.find_parent('li', class_='disabled'):
+            continue
+        forward = ('next' in link.get('rel', ()) or link.get('id') == 'next' or link.select_one('.fa-angle-right')
+                   or link.get_text(' ', strip=True).casefold() in {'next', 'next page', 'pager.next', 'další', '下一页'})
+        href = link.get('href', '')
+        if not forward and href in ('', '#'):
+            continue
+        url = _list_url(admin, path, href)
+        if url is None:
+            raise operations_cache.control_error('pagination')
+        match = re.fullmatch(re.escape(base) + r'/([1-9][0-9]{0,4})/?', url.path)
+        try:
+            params = parse_qs(url.query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+        except ValueError as exc:
+            raise operations_cache.control_error('pagination') from exc
+        number = params.pop('page', None)
+        if params.pop('query', ['']) != [query] or params:
+            raise operations_cache.control_error('pagination')
+        if match and number is None:
+            native, source = int(match[1]), 'path'
+        elif url.path.rstrip('/') == base and number is None:
+            native, source = 1, 'path'
+        elif url.path.rstrip('/') == base and len(number or ()) == 1 and re.fullmatch(r'[1-9][0-9]{0,4}', number[0]):
+            native, source = int(number[0]), 'query'
         else:
-            if rows or empty or len(headers) >= minimum and table.find('tbody', recursive=False):
-                candidates.append(rows)
-    if len(candidates) != 1:
-        raise Problem(tr('无法识别邮局名单表格，请检查原生后台中的名单页面。',
-                         'Unable to identify the list table. Check the list page in the Poste.io admin panel.'), 502)
-    return candidates[0]
+            raise operations_cache.control_error('pagination')
+        if native > 10000 or forward and native != page + 1:
+            raise operations_cache.control_error('pagination')
+        if native in pages and pages[native] != source and native != 1:
+            raise operations_cache.control_error('pagination')
+        pages[native] = source
+    last = max(page, *pages) if pages else page
+    if last > page and page + 1 not in pages:
+        raise operations_cache.control_error('pagination')
+    return pages, last
 
 
 def list_page(admin, kind, page, query='', source='path'):
@@ -252,52 +423,71 @@ def list_page(admin, kind, page, query='', source='path'):
     path = base + (f'/{page}' if page > 1 and source == 'path' else '')
     html = admin.request(path + ('?' + urlencode(params) if params else ''))
     rows = _list_rows(html, kind)
-    pages = {}
-    expected_next = False
-    for link in html.select('a[href], link[rel=next][href]'):
-        href = link['href']
-        if not href or href.startswith('#'):
-            continue
-        url = urlsplit(urljoin(path, href))
-        if url.netloc or url.scheme:
-            continue
-        rel_next = 'next' in link.get('rel', ())
-        match = re.fullmatch(base + r'/(\d{1,5})/?', url.path)
-        number = parse_qs(url.query).get('page', [''])
-        if match:
-            pages[int(match[1])] = 'path'
-        elif url.path.rstrip('/') == base and len(number) == 1 and re.fullmatch(r'\d{1,5}', number[0]):
-            pages[int(number[0])] = 'query'
-        elif rel_next:
-            expected_next = True
-    next_source = pages.get(page + 1)
-    _complete(not expected_next and (next_source or max(pages, default=page) <= page))
-    return dict(items=rows, nextSource=next_source, last=max(pages, default=page)), html
+    pages, last = _list_pager(admin, html, base, path, page, query)
+    return dict(items=rows, nextSource=pages.get(page + 1), previous=page - 1 in pages, last=last), html
 
 
 def control_rows(web, kind):
     if kind == 'queue':
         return queue(web), []
     items, seen, last, source = [], set(), 1, 'path'
-    for native in range(1, 10001):
+    width = None
+    stop = time.monotonic() + _LIST_SECONDS
+    for native in range(1, _LIST_PAGES + 1):
+        if time.monotonic() >= stop:
+            break
         batch, _ = list_page(web, kind, native, source=source)
         last = max(last, batch['last'])
-        next_source = batch['nextSource']
-        _complete(next_source or native >= last)
-        rows = batch['items']
-        if native == 1:
-            width = len(rows)
-        _complete((rows or (native == 1 and not next_source)) and len(rows) <= width
-                  and (not next_source or len(rows) == width))
+        next_source, rows = batch['nextSource'], batch['items']
+        if not next_source and native < last or not rows and (next_source or (
+                native > 1 and (kind == 'manual' or not batch['previous']))):
+            raise operations_cache.control_error('pagination')
+        if kind == 'manual':
+            width = len(rows) if width is None else width
+            if len(rows) > width or next_source and len(rows) != width:
+                raise operations_cache.control_error('pagination')
         for row in rows:
-            key = row['cells'][0].casefold()
-            _complete(key not in seen)
+            key = _list_identity(row['cells'][0], kind)
+            if key in seen:
+                raise operations_cache.control_error('pagination')
             seen.add(key)
             items.append(dict(row, sourcePage=native, sourceType=source))
+        if len(items) > 10000:
+            break
         if not next_source:
             return items, []
         source = next_source
-    raise Problem('邮局响应过大，请缩小查询范围', 502)
+    raise operations_cache.control_error('limit')
+
+
+def _list_remove_link(admin, html, kind, identifier):
+    path = '/admin/' + LISTS[kind] + '/delete'
+    try:
+        identity = _list_identity(identifier, kind)
+    except ValueError as exc:
+        raise Problem('请填写有效的 IP、CIDR 网段或 AS 编号') from exc
+    keys = ('identifier', 'ip') if kind == 'auto' else ('identifier',)
+    targets = set()
+    for anchor in (html.select_one('#result') or html).select('table a[href]'):
+        target = _list_url(admin, path, anchor['href'])
+        if not target or target.path != path:
+            continue
+        try:
+            row = anchor.find_parent('tr')
+            first = row.find(['th', 'td'], recursive=False) if row else None
+            if not first or _list_identifier(first, kind) != identifier:
+                continue
+            params = parse_qs(target.query, strict_parsing=True, max_num_fields=2, keep_blank_values=True)
+            token, = params.pop('_token')
+            (key, values), = params.items()
+            value, = values
+            if key in keys and token and _list_identity(value, kind) == identity:
+                targets.add(path + '?' + urlencode({key: value, '_token': token}))
+        except (KeyError, ValueError):
+            continue
+    if len(targets) != 1:
+        raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
+    return targets.pop()
 
 
 def load_controls(poste, kind):
@@ -581,8 +771,8 @@ def register(app, poste, field, flag, fresh, lock):
         fresh()
         with operations_cache.changing(kind) as invalidate, Admin(poste(), controls=True) as web:
             identifier = field('identifier', 80)
-            ident = network(identifier)
             if action == 'save' and kind == 'manual':
+                ident = network(identifier)
                 mode = field('mode', 1)
                 if mode not in ('0', '1', '2'):
                     raise Problem('请选择名单类型')
@@ -596,21 +786,11 @@ def register(app, poste, field, flag, fresh, lock):
                     raise Problem('邮局未确认保存，请刷新核对', 409)
                 audit('保存 SMTP 名单', ident + ' · ' + mode)
             elif action == 'remove' and kind in ('manual', 'auto'):
-                if kind == 'auto':
-                    try:
-                        ipaddress.ip_address(identifier)
-                    except ValueError as exc:
-                        raise Problem('自动名单仅支持单个 IP 地址') from exc
                 source = integer('sourcePage', 1, 10000) if 'sourcePage' in g.body else 1
-                _, html = list_page(web, kind, source, source=field('sourceType', 5) or 'path')
-                path = '/admin/' + LISTS[kind] + '/delete'
-                key = 'identifier' if kind == 'manual' else 'ip'
-                try:
-                    link = admin_link(html, path, {key: identifier})
-                except Problem:
-                    if kind == 'auto':
-                        ident = str(ipaddress.ip_address(identifier))
-                    link = admin_link(html, path, {key: ident})
+                batch, html = list_page(web, kind, source, source=field('sourceType', 5) or 'path')
+                if not any(row['cells'][0] == identifier for row in batch['items']):
+                    raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
+                link = _list_remove_link(web, html, kind, identifier)
                 invalidate()
                 web.request(link, redirect=True)
                 audit('移除 SMTP 名单项', identifier)

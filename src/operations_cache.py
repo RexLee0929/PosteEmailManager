@@ -4,6 +4,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
+from cryptography.fernet import InvalidToken
 from flask import g
 
 import collector_cache
@@ -15,20 +16,53 @@ from store import Session, decrypt, digest, encrypt, value
 
 
 _locks = [threading.RLock() for _ in range(128)]
+_RETRY_SECONDS = 60
+_REFRESH_RETRY_SECONDS = 10
+_CONTROL_ERRORS = {
+    'http': ('邮局后台返回 HTTP {status}。请核对原生后台及反向代理。',
+             'Poste.io admin returned HTTP {status}. Check the native admin panel and reverse proxy.'),
+    'transport': ('连接邮局后台失败或超时。请检查网络和 TLS 设置。',
+                  'Connection to Poste.io admin failed or timed out. Check the network and TLS settings.'),
+    'format': ('无法识别邮局后台的响应格式。请核对原生页面及版本。',
+               'Unrecognized Poste.io admin response format. Check the native page and version.'),
+    'pagination': ('无法确认邮局名单分页完整。请刷新重试。',
+                   'The Poste.io list pagination could not be verified. Refresh to retry.'),
+    'limit': ('已达到邮局管控同步读取上限，未保存本次结果。',
+              'The mail control sync reached its read limit. This sync was not saved.'),
+    'snapshot': ('无法读取或保存本地邮件管控快照。请检查管理后台缓存。',
+                 'The local mail control snapshot could not be read or saved. Check the PEM cache.'),
+}
+
+
+class ControlError(Problem):
+    def __init__(self, issue, status=0):
+        self.issue, self.status = issue, status
+        super().__init__(tr(*_CONTROL_ERRORS[issue]).format(status=status), 503 if issue == 'snapshot' else 502)
+
+
+def control_error(issue, status=0):
+    return ControlError(issue, status)
 
 
 @contextmanager
 def _database():
-    with collector_cache._database(g.site) as db:
-        db.execute('''CREATE TABLE IF NOT EXISTS control_sync (
-            kind TEXT PRIMARY KEY, scope TEXT, saved INTEGER, dirty INTEGER, failed INTEGER, days TEXT)''')
-        db.execute('''CREATE TABLE IF NOT EXISTS controls (
-            kind TEXT, id TEXT, day TEXT, position INTEGER, fingerprint TEXT, body TEXT,
-            ended INTEGER, status TEXT, PRIMARY KEY(kind,id)) WITHOUT ROWID''')
-        db.execute('CREATE INDEX IF NOT EXISTS control_page ON controls(kind,day,ended DESC,position)')
-        db.execute('''CREATE TABLE IF NOT EXISTS control_attempt (
-            kind TEXT PRIMARY KEY, scope TEXT, checked REAL, code INTEGER, error TEXT)''')
-        yield db
+    try:
+        with collector_cache._database(g.site) as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS control_sync (
+                kind TEXT PRIMARY KEY, scope TEXT, saved INTEGER, dirty INTEGER, failed INTEGER, days TEXT)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS controls (
+                kind TEXT, id TEXT, day TEXT, position INTEGER, fingerprint TEXT, body TEXT,
+                ended INTEGER, status TEXT, PRIMARY KEY(kind,id)) WITHOUT ROWID''')
+            db.execute('CREATE INDEX IF NOT EXISTS control_page ON controls(kind,day,ended DESC,position)')
+            db.execute('''CREATE TABLE IF NOT EXISTS control_attempt (
+                kind TEXT PRIMARY KEY, scope TEXT, checked REAL, code INTEGER, error TEXT)''')
+            yield db
+    except (InvalidToken, json.JSONDecodeError) as exc:
+        raise control_error('snapshot') from exc
+    except Problem as exc:
+        if exc.code == 503 and not isinstance(exc, ControlError):
+            raise control_error('snapshot') from exc
+        raise
 
 
 def _scope(kind):
@@ -62,6 +96,8 @@ def access_denied():
 def _record_failure(kind, scope, error):
     code = error.code if isinstance(error, Problem) else 502
     message = error.message if isinstance(error, Problem) and code != 403 else ''
+    if isinstance(error, ControlError):
+        message = json.dumps([error.issue, error.status])
     with _database() as db:
         db.execute('INSERT OR REPLACE INTO control_attempt VALUES (?,?,?,?,?)', (kind, scope, time.time(), code, message))
         db.execute('UPDATE control_sync SET failed=1 WHERE kind=? AND scope=?', (kind, scope))
@@ -110,7 +146,7 @@ def _save(kind, scope, rows, days):
             identity = [row['kind'], day, row['file']] if 'file' in row else row['cells'][0].casefold()
             key = digest(json.dumps(identity))
             if key in seen:
-                raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
+                raise control_error('snapshot')
             seen.add(key)
             body = json.dumps(row, ensure_ascii=False, sort_keys=True, allow_nan=False)
             fingerprint = digest(body)
@@ -147,7 +183,15 @@ def _status(db, kind, scope):
 def _failure(attempt):
     if attempt['code'] == 403:
         return access_denied()
-    return Problem(attempt['error'] or '连接邮局后台失败或响应格式不兼容', attempt['code'])
+    message = attempt['error']
+    if message and message.startswith('['):
+        try:
+            issue, status = json.loads(message)
+            if issue in _CONTROL_ERRORS and type(status) is int:
+                return control_error(issue, status)
+        except (ValueError, TypeError):
+            pass
+    return Problem(message or '连接邮局后台失败或响应格式不兼容', attempt['code'])
 
 
 def sync(kind, load, force=False, interval=0):
@@ -159,7 +203,8 @@ def sync(kind, load, force=False, interval=0):
         if not force and not interval and state:
             return True
         if attempt and (attempt['checked'] >= started or (
-                not force and started - attempt['checked'] < (interval or 60))):
+                not force and started - attempt['checked'] < (interval or _RETRY_SECONDS)) or (
+                force and attempt['code'] and started - attempt['checked'] < _REFRESH_RETRY_SECONDS)):
             return True
         if interval and not attempt and state and started - state['saved'] < interval and not state['dirty'] and not state['failed']:
             return True
@@ -167,7 +212,10 @@ def sync(kind, load, force=False, interval=0):
             rows, days = load()
             if scope != _scope(kind):
                 raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
-            _save(kind, scope, rows, days)
+            try:
+                _save(kind, scope, rows, days)
+            except ValueError as exc:
+                raise control_error('snapshot') from exc
         except Exception as exc:
             _record_failure(kind, scope, exc)
             raise
@@ -179,7 +227,7 @@ def page(kind, load, page, size, query, day='', offset=None, start_day='', end_d
     with _database() as db:
         state, attempt = _status(db, kind, scope)
     cached, error = True, None
-    if refresh or not state and (not attempt or time.time() - attempt['checked'] >= 60):
+    if refresh or not state and (not attempt or time.time() - attempt['checked'] >= _RETRY_SECONDS):
         try:
             cached = sync(kind, load, force=refresh)
         except Problem as exc:
