@@ -4,12 +4,15 @@ import json
 
 LAN = ('127.0.0.1/32', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7')
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, LAN))
+PROXY_IP_HEADER = 'X-PEM-Client-IP'
 
 
 def read_policy(path):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     required = {'trusted_proxies', 'allow', 'deny'}
-    if not isinstance(data, dict) or set(data) - {'allow_lan'} != required or type(data.get('allow_lan', False)) is not bool:
+    switches = ('allow_lan', 'use_proxy_ip_header')
+    if (not isinstance(data, dict) or set(data).difference(switches) != required or
+            any(type(data.get(key, False)) is not bool for key in switches)):
         raise ValueError('access policy')
     nets = {}
     for key in required:
@@ -17,7 +20,7 @@ def read_policy(path):
         if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
             raise ValueError('access policy')
         nets[key] = tuple(ipaddress.ip_network(entry, strict=True) for entry in entries)
-    nets['allow_lan'] = data.get('allow_lan', False)
+    nets.update({key: data.get(key, False) for key in switches})
     if nets['allow_lan']:
         nets['allow'] += LAN_NETWORKS
     return nets
@@ -39,21 +42,29 @@ def parse(text):
     return getattr(ip, 'ipv4_mapped', None) or ip
 
 
-def resolve(peer, headers, proxies, *, allow_lan=False):
-    ip = parse(peer)
-    if not any(ip in n for n in proxies):
-        if allow_lan and 'X-Forwarded-For' in headers and any(ip in n for n in LAN_NETWORKS):
+def resolve(peer, headers, proxies, *, allow_lan=False, use_proxy_ip_header=False):
+    peer = parse(peer)
+    trusted = any(peer in net for net in proxies)
+    if not trusted:
+        if (allow_lan and ('X-Forwarded-For' in headers or use_proxy_ip_header and PROXY_IP_HEADER in headers)
+                and any(peer in net for net in LAN_NETWORKS)):
             raise ValueError('untrusted LAN proxy')
-        return ip
+        return peer, peer, 'direct', False
+    if use_proxy_ip_header:
+        ip = parse(headers.get(PROXY_IP_HEADER))
+        if any(ip in net for net in proxies):
+            raise ValueError('proxy address supplied as client')
+        return ip, peer, 'proxy', True
     if 'X-Forwarded-For' not in headers:
-        return ip
+        return peer, peer, 'peer', True
     chain = headers['X-Forwarded-For'].split(',')
     if len(chain) > 16:
         raise ValueError()
+    ip = peer
     for item in reversed(chain):
-        if not any(ip in n for n in proxies):
+        if not any(ip in net for net in proxies):
             break
         ip = parse(item)
-        if any(ip in n for n in CLOUDFLARE) and 'CF-Connecting-IP' in headers:
-            return parse(headers['CF-Connecting-IP'])
-    return ip
+        if any(ip in net for net in CLOUDFLARE) and 'CF-Connecting-IP' in headers:
+            return parse(headers['CF-Connecting-IP']), peer, 'cloudflare', True
+    return ip, peer, 'peer' if any(ip in net for net in proxies) else 'forwarded', True

@@ -115,7 +115,9 @@ def get_ip():
     except (OSError, ValueError, TypeError):
         raise Problem('请在服务器检查 access.json 配置', 503) from None
     try:
-        ip = resolve(request.remote_addr, request.headers, networks['trusted_proxies'], allow_lan=networks['allow_lan'])
+        ip, peer, source, trusted = resolve(request.remote_addr, request.headers, networks['trusted_proxies'],
+                                            allow_lan=networks['allow_lan'], use_proxy_ip_header=networks['use_proxy_ip_header'])
+        g.ip_route = dict(peer=str(peer), source=source, trusted=trusted)
     except ValueError:
         raise Problem('无法识别客户端 IP', 403) from None
     if any(ip in n for n in networks['deny']) or (networks['allow'] and not any(ip in n for n in networks['allow'])):
@@ -336,6 +338,8 @@ def state():
                         collectorListener=collector_hub.listening(),
                         database=engine.dialect.name, passkeyManaged=PASSKEY_ONLY is not None)
             data.update(storage_backend.options(db))
+            if g.role == 'admin':
+                data['ipRoute'] = g.ip_route
         if g.login and g.site:
             data['network'] = outbound.options(db)
             data['syncStatus'] = sync_service.status(db, g.site)

@@ -230,6 +230,15 @@ function managerHome(){
   const logs=$('#unboundSystemLogs');
   logs.ontoggle=()=>{if(logs.open&&!logs.dataset.loaded){logs.dataset.loaded='1';systemLogsPage(logs.lastElementChild);}};
 }
+function ipRouteInfo(route){
+  if(!route)return '';
+  const labels={direct:tr('直接连接','Direct connection'),peer:tr('仅取得代理地址','Proxy address only'),
+    forwarded:'X-Forwarded-For',cloudflare:'CF-Connecting-IP',proxy:'X-PEM-Client-IP'};
+  return `<div class="item">${tr('直连对端','Connection peer')} <code>${esc(route.peer)}</code></div>
+    <div class="item">${tr('可信代理','Trusted proxy')} ${stamp(route.trusted?tr('已匹配','Matched'):tr('未匹配','Not matched'),route.trusted?'ok':'neutral')}</div>
+    <div class="item">${tr('访问 IP 来源','Client IP source')} <span>${esc(labels[route.source]||'')}</span></div>
+    ${route.source==='peer'?hint(tr('反向代理未提供可用的访客地址。请检查代理转发设置。','The reverse proxy did not supply a usable client IP. Check the proxy forwarding settings.')):''}`;
+}
 function securityPanels(){
   const account=state.site?`<div class="mobile account">${esc(state.manager)}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`:'';
   return `${account}${userPanel()}<section class="panel"><h2>${icon('security')}${tr('我的登录密码','My password')}</h2>
@@ -243,7 +252,7 @@ function securityPanels(){
         <div class="panel"><h2>${tr('通行密钥','Passkeys')}</h2>${hint(/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname)?tr('当前通过 IP 访问。请使用受信任的 HTTPS 域名或 localhost 注册通行密钥。','Use a trusted HTTPS domain or localhost to register a passkey. IP addresses are unsupported.'):tr(`通行密钥仅用于本管理后台。距上次验证超过 ${state.reauthMinutes} 分钟时，添加或移除设备需复核身份。`,`Passkeys belong to this console. Adding or removing a device requires verification after ${state.reauthMinutes} min.`))}
         ${state.keys.map(k=>`<div class="item" data-key="${esc(k.id)}"><strong>${esc(k.name)}</strong>${button(tr('移除','Remove'),'remove','','danger')}</div>`).join('')}
         <form id="register" class="row"><input name="name" placeholder="${tr('设备名称','Device name')}" aria-label="${tr('设备名称','Device name')}" maxlength="80" required>${submit(tr('添加通行密钥','Add passkey'))}</form></div>
-        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('当前访问 IP','Current client IP')} <code>${esc(state.clientIp)}</code></div>${hint(tr('后台空闲 30 分钟或登录满 8 小时后需重新登录。更换访问 IP 也会要求重新登录。','Sign in again after 30 minutes of inactivity, 8 hours total or a change of client IP.'))}<div class="item">${tr('登录方式','Sign-in method')} ${stamp(state.passkeyOnly?tr('仅通行密钥','Passkeys only'):tr('密码或通行密钥','Password or passkey'))}</div>
+        <div class="panel"><h2>${tr('访问策略','Access policy')}</h2><div class="item">${tr('当前访问 IP','Current client IP')} <code>${esc(state.clientIp)}</code></div>${ipRouteInfo(state.ipRoute)}${hint(tr('后台空闲 30 分钟或登录满 8 小时后需重新登录。更换访问 IP 也会要求重新登录。','Sign in again after 30 minutes of inactivity, 8 hours total or a change of client IP.'))}<div class="item">${tr('登录方式','Sign-in method')} ${stamp(state.passkeyOnly?tr('仅通行密钥','Passkeys only'):tr('密码或通行密钥','Password or passkey'))}</div>
         <form id="reauthWindow">${opField(tr('再次验证间隔（分钟）','Verification window (minutes)'),'reauthMinutes',state.reauthMinutes,'min="1" max="120" required','number')}
           ${hint(tr('可设为 1 至 120 分钟，默认 5 分钟。从 PEM 登录或上次复核开始计时，超时后执行敏感操作需再次验证。','Set 1–120 minutes (default 5). Sensitive actions require verification after this time since PEM sign-in or last verification.'))}
           ${submit(tr('保存复核时间','Save verification window'))}</form>
