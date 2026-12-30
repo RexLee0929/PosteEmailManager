@@ -109,15 +109,21 @@ def flag(name):
 
 
 def get_ip():
-    from client_ip import read_policy, resolve
+    from client_ip import CLOUDFLARE, PROXY_IP_HEADER, read_policy, resolve
     try:
         networks = read_policy(POLICY)
     except (OSError, ValueError, TypeError):
         raise Problem('请在服务器检查 access.json 配置', 503) from None
     try:
+        explicit = networks['use_proxy_ip_header']
         ip, peer, source, trusted = resolve(request.remote_addr, request.headers, networks['trusted_proxies'],
-                                            allow_lan=networks['allow_lan'], use_proxy_ip_header=networks['use_proxy_ip_header'])
+                                            allow_lan=networks['allow_lan'], use_proxy_ip_header=explicit)
         g.ip_route = dict(peer=str(peer), source=source, trusted=trusted)
+        if request.endpoint == 'state':
+            g.ip_route.update(policyFile=str(POLICY), explicitHeader=explicit,
+                              proxyHeaderReceived=PROXY_IP_HEADER in request.headers,
+                              forwardedHeaderReceived='X-Forwarded-For' in request.headers,
+                              cloudflareEdge=any(ip in network for network in CLOUDFLARE))
     except ValueError:
         raise Problem('无法识别客户端 IP', 403) from None
     if any(ip in n for n in networks['deny']) or (networks['allow'] and not any(ip in n for n in networks['allow'])):

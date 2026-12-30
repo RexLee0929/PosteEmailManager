@@ -45,9 +45,9 @@ function calendarDialog(start,end,limit,apply,available=null){
   const today=dayText(Date.now()),single=!!available,box=document.createElement('dialog');
   let anchor=start||today,month=anchor.slice(0,7)+'-01',selectEnd=false;
   box.className='pem-calendar';
-  box.innerHTML=`<div class="between"><strong>${tr('选择日期','Select dates')}</strong><button type="button" data-close>${tr('取消','Cancel')}</button></div>
+  box.innerHTML=`<div class="dialog-scroll" tabindex="0"><div class="between"><strong>${tr('选择日期','Select dates')}</strong><button type="button" autofocus data-close>${tr('取消','Cancel')}</button></div>
     <div class="between"><button type="button" data-month="-1" aria-label="${tr('上个月','Previous month')}">‹</button><strong data-title></strong><button type="button" data-month="1" aria-label="${tr('下个月','Next month')}">›</button></div><div class="calendar-grid"></div>
-    ${single?'':`<div class="row"><button type="button" data-edge="0"></button><button type="button" data-edge="1"></button></div><div class="row calendar-span"><button type="button" data-span="-1">${tr('往前','Before')}</button><input aria-label="${tr('天数','Days')}" type="number" min="1" max="${limit||36500}" required value="3">${tr('天（含选中日）','days incl. selection')}<button type="button" data-span="1">${tr('往后','After')}</button></div><small role="alert"></small><div class="row">${limit?'':`<button type="button" data-clear>${tr('不限日期','All dates')}</button>`}<button type="button" class="primary" data-ok>${tr('确定','Apply')}</button></div>`}`;
+    ${single?'':`<div class="row"><button type="button" data-edge="0"></button><button type="button" data-edge="1"></button></div><div class="row calendar-span"><button type="button" data-span="-1">${tr('往前','Before')}</button><input aria-label="${tr('天数','Days')}" type="number" min="1" max="${limit||36500}" required value="3">${tr('天（含选中日）','days incl. selection')}<button type="button" data-span="1">${tr('往后','After')}</button></div><small role="alert"></small><div class="row">${limit?'':`<button type="button" data-clear>${tr('不限日期','All dates')}</button>`}<button type="button" class="primary" data-ok>${tr('确定','Apply')}</button></div>`}</div>`;
   const q=s=>box.querySelector(s);
   function draw(){
     q('[data-title]').textContent=month.slice(0,7);
@@ -234,10 +234,24 @@ function ipRouteInfo(route){
   if(!route)return '';
   const labels={direct:tr('直接连接','Direct connection'),peer:tr('仅取得代理地址','Proxy address only'),
     forwarded:'X-Forwarded-For',cloudflare:'CF-Connecting-IP',proxy:'X-PEM-Client-IP'};
+  const headerState=received=>received?tr('已收到','Received'):tr('未收到','Missing');
+  const guidance=!route.trusted&&(route.proxyHeaderReceived||route.forwardedHeaderReceived)
+    ? tr('已收到转发头。请在当前策略文件中把 Caddy 到 PEM 的直连地址加入 trusted_proxies。','Forwarding headers arrived. Add the Caddy-to-PEM connection peer to trusted_proxies in the active policy file.')
+    : route.trusted&&!route.explicitHeader&&route.proxyHeaderReceived&&route.source!=='proxy'
+    ? tr('已收到 X-PEM-Client-IP。启用 use_proxy_ip_header 后才会使用该头；当前采用标准转发链。','X-PEM-Client-IP arrived. Set use_proxy_ip_header to use it; PEM is currently reading the standard forwarding chain.')
+    : route.cloudflareEdge
+    ? tr('识别到 Cloudflare 边缘节点。请对比 Caddy 日志中的 request.client_ip 与 request.remote_ip。','A Cloudflare edge address was detected. Compare request.client_ip with request.remote_ip in the Caddy log.')
+    : route.source==='peer'?tr('转发链只包含代理地址。请检查 Caddy 转发的客户端地址。','The forwarding chain contains only a proxy address. Check the client address forwarded by Caddy.'):'',
+  mode=route.explicitHeader?'X-PEM-Client-IP':'X-Forwarded-For';
   return `<div class="item">${tr('直连对端','Connection peer')} <code>${esc(route.peer)}</code></div>
     <div class="item">${tr('可信代理','Trusted proxy')} ${stamp(route.trusted?tr('已匹配','Matched'):tr('未匹配','Not matched'),route.trusted?'ok':'neutral')}</div>
     <div class="item">${tr('访问 IP 来源','Client IP source')} <span>${esc(labels[route.source]||'')}</span></div>
-    ${route.source==='peer'?hint(tr('反向代理未提供可用的访客地址。请检查代理转发设置。','The reverse proxy did not supply a usable client IP. Check the proxy forwarding settings.')):''}`;
+    ${route.policyFile?`<details><summary>${tr('转发诊断','Forwarding diagnostics')}</summary>
+      <div class="item">${tr('策略文件','Policy file')} <code>${esc(route.policyFile)}</code></div>
+      <div class="item">${tr('转发模式','Forwarding mode')} <span>${mode}</span></div>
+      <div class="item">X-PEM-Client-IP <span>${headerState(route.proxyHeaderReceived)}</span></div>
+      <div class="item">X-Forwarded-For <span>${headerState(route.forwardedHeaderReceived)}</span></div></details>`:''}
+    ${guidance?hint(guidance):''}`;
 }
 function securityPanels(){
   const account=state.site?`<div class="mobile account">${esc(state.manager)}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`:'';
@@ -401,8 +415,7 @@ const verdict = x => stamp(({ok:tr('正常','Healthy'),warning:tr('警告','Warn
 const syntax = hint(tr('支持 {{email}}、{{user}}、{{domain}}。Poste.io 可能在投递时才检查脚本语法。','Use {{email}}, {{user}} and {{domain}}. Poste.io may check the syntax only at delivery.'));
 function modal(title,content){
   dialog.classList.toggle('box-dialog',title===tr('邮箱详情','Mailbox details'));
-  dialog.innerHTML=`<div class="between"><h2>${esc(title)}</h2><button type="button" data-do="close" aria-label="${tr('关闭','Close')}">${icon('close')}</button></div>${content}<div class="feedback" role="alert"></div>`;
-  dialog.scrollTop=0;
+  dialog.innerHTML=`<div class="dialog-scroll" tabindex="0"><div class="between"><h2>${esc(title)}</h2><button type="button" data-do="close" aria-label="${tr('关闭','Close')}">${icon('close')}</button></div>${content}<div class="feedback" role="alert"></div></div>`;
   if(!dialog.open) dialog.showModal();
 }
 async function create(){
