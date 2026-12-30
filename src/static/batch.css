@@ -1,7 +1,11 @@
+#search .batch-toggle{justify-self:start;width:fit-content}
 #batchTools{display:flex;align-items:center;gap:.45rem .85rem;flex-wrap:wrap;margin-top:1rem;font-size:.88rem}
+.mailbox:not(.batch-mode) :is(#batchTools,#batchAll,.batch-check){display:none!important}
 #batchTools>.check{display:none}
-#batchTools .primary{margin-inline-start:auto}
 #batchTools button:disabled,.batch-panel button:disabled{cursor:default}
+.batch-disclosure{position:relative;margin-inline-start:auto}
+.batch-menu{position:absolute;z-index:2;inset-inline-end:0;top:calc(100% + .35rem);display:grid;gap:.3rem;min-width:max-content;background:white;border:1px solid var(--line);border-radius:.75rem;padding:.4rem;box-shadow:0 .3rem 1.1rem #182e2826}
+.batch-menu button{justify-content:start;min-height:2.75rem}
 #batchAll,.mail-list td.batch-check{width:2.7rem;padding-inline:0;text-align:center}
 #batchAll .check,.batch-check .check{justify-content:center;min-width:2.5rem}
 .mail-list tr:has(.batch-check input:checked){background:var(--paper)}
@@ -10,7 +14,7 @@
 .batch-panel{width:min(44rem,94vw);height:min(44rem,90dvh);overflow-wrap:anywhere}
 .batch-panel button{white-space:normal;max-width:100%}
 .batch-panel .between{gap:.6rem}
-.batch-panel .batch-targets,.batch-panel .batch-options,.batch-panel .batch-results{max-height:28dvh;overflow:auto;background:var(--paper);border-radius:.75rem;padding:.55rem 1rem;margin-block:.7rem}
+.batch-panel .batch-targets,.batch-panel .batch-options,.batch-panel .batch-results{background:var(--paper);border-radius:.75rem;padding:.55rem 1rem;margin-block:.7rem}
 .batch-panel .batch-targets,.batch-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;unicode-bidi:plaintext}
 .batch-panel .batch-results:empty,.batch-panel section:empty{display:none}
 .batch-panel section{margin-top:1rem;padding-top:.7rem;border-top:1px solid var(--line)}
@@ -64,7 +68,6 @@
   .mail-list tr:has(.batch-check) td:nth-child(8){grid-column:2;grid-row:5;font-size:.83rem;color:var(--muted)}
   .mail-list .batch-effect{padding-block:.3rem}
 }
-.reset-panel .reset-list{max-height:47dvh;overflow:auto;overscroll-behavior:contain}
 .reset-panel article{border-bottom:1px solid var(--line);padding:.75rem 0}
 .reset-panel article strong,.reset-panel code{display:block;overflow-wrap:anywhere;min-width:0}
 .reset-panel code{flex:1 1 13rem;background:var(--paper);padding:.55rem;border-radius:.6rem;user-select:all;font-size:1rem}

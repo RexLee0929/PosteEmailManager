@@ -220,6 +220,7 @@ def register(app, poste, field, flag, lock):
         results = []
         for email in emails:
             item = dict(email=email, ok=False)
+            attempted = False
             try:
                 with lock:
                     script = combine_scripts(selection, email)
@@ -228,6 +229,7 @@ def register(app, poste, field, flag, lock):
                     ticket = tickets.get(email)
                     if not isinstance(ticket, str) or len(ticket) > 512 or cipher.decrypt(ticket.encode(), ttl=900) != stamp:
                         raise InvalidToken
+                    attempted = True
                     client.call('boxes/' + quote(email) + '/sieve', 'PATCH', {'script': script})
                 else:
                     item.update(script=script, ticket=cipher.encrypt(stamp).decode())
@@ -236,9 +238,11 @@ def register(app, poste, field, flag, lock):
                 item['error'] = tr('预览无效或已过期，请重新预览', 'Invalid or expired preview. Preview again.')
             except Problem as error:
                 item['error'] = translate(error.message)
+                if attempted and error.code >= 500:
+                    item['unknown'] = True
             if apply:
                 with Session.begin() as db:
-                    label = '批量覆盖 Sieve 成功' if item['ok'] else '批量覆盖 Sieve 失败'
+                    label = '批量覆盖 Sieve 成功' if item['ok'] else '批量覆盖 Sieve 未确认' if item.get('unknown') else '批量覆盖 Sieve 失败'
                     log(db, g.ip, label, email)
             results.append(item)
         return dict(results=results)
