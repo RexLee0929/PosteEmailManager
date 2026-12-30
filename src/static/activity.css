@@ -51,8 +51,8 @@
 .runtime-grid small,.log-window small{display:block;overflow-wrap:anywhere;margin-top:.3rem}
 .log-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;align-items:center}
 .log-entry>.act-row{width:100%;min-width:0}
-.log-window{width:min(76rem,96vw);max-width:96vw;max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
-.log-window pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .88rem/1.65 ui-monospace,monospace;max-height:55dvh;overflow:auto;padding:.75rem;background:#80808012}
+.log-window{width:min(76rem,96vw);max-width:96vw;overflow:auto;overflow-wrap:anywhere;scrollbar-gutter:stable;scrollbar-color:#81a69d var(--paper);scrollbar-width:thin;padding:0 clamp(.65rem,2vw,1.4rem) max(.65rem,env(safe-area-inset-bottom));border-radius:1rem}
+.log-window pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .88rem/1.65 ui-monospace,monospace;padding:.75rem;background:#80808012}
 .log-fields,.op-tools{container-type:inline-size}
 .log-fields{align-items:flex-end;flex-wrap:wrap;margin:.6rem 0}
 .log-fields .kind-fields{display:contents}
@@ -93,10 +93,11 @@ html[lang^=en] .log-fields label:has([name=direction]){--field-width:9.5rem}
 .mail-pager:has(+.mail-list,+.log-scroll,+.op-list){padding-bottom:.85rem}
 .mail-pager .row>small,.sync-page>span:first-child{white-space:nowrap}
 .mail-pager button:disabled{cursor:default}
-.log-scroll,.log-window,.log-window pre{overflow:auto;scrollbar-gutter:stable;scrollbar-color:#81a69d var(--paper);scrollbar-width:thin}
-.log-scroll{max-height:55dvh;min-width:0;padding-inline-end:.5rem}
-.act-history .log-scroll{max-height:36dvh}
-.event-list.log-scroll thead{position:sticky;top:0;background:white;z-index:1}
+.log-scroll{min-width:0}
+.event-list thead{position:sticky;top:0;background:white;z-index:1}
+.event-list th,.event-list td button{overflow-wrap:anywhere}
+.event-list td button{max-width:100%;white-space:normal}
+@media(min-width:60.01rem){.event-list td button{scroll-margin-block-start:3rem}}
 .log-entry{border-top:1px solid var(--line)}
 .log-entry>.act-row,.log-entry>.sync-run{border:0}
 .log-window .act-row{display:grid;gap:.65rem}
@@ -126,7 +127,11 @@ dialog.pem-calendar{width:min(26rem,96vw);padding:1rem;overflow:auto}
 
 @media(max-width:42rem){.page-links{gap:.125rem}.page-links button[data-page-link]{min-width:1.85rem;padding:.25rem .3rem}.sync-page,.page-jump{gap:.25rem}}
 
-.log-window[open]{display:flex;flex-direction:column;overflow:hidden;scrollbar-gutter:auto;padding:clamp(.65rem,2vw,1.4rem);border-radius:1rem}
-.log-window>.between{flex:none;padding-bottom:.65rem;border-bottom:1px solid var(--line)}
-.log-content{min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:thin;overscroll-behavior:contain;padding:.5rem .65rem .5rem .1rem}
-.log-content pre{max-height:none;overflow:visible;scrollbar-gutter:auto;word-break:break-word}
+.log-window>.between:first-child{flex-wrap:nowrap;padding-block:.65rem;border-bottom:1px solid var(--line);background:white}
+.log-window>.between:first-child h2{min-width:0}
+.log-window>.between:first-child button{flex:none}
+.log-content{min-width:0;padding-block:.5rem}
+@media(min-height:24.01rem){
+  .log-window{scroll-padding-block:4rem 1rem}
+  .log-window>.between:first-child{position:sticky;top:0;z-index:2}
+}

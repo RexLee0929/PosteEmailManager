@@ -14,7 +14,6 @@
 #collectorConfig .collector-has-error>summary{color:var(--red)}
 #collectorConfig button.choice span{white-space:normal;overflow-wrap:anywhere}
 #collectorConfig .config-block strong{flex:1 1 10rem}
-#collectorConfig .config-block pre{max-height:48dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @media(max-width:32rem){
   #collectorConfig>details{padding:.75rem}
   #collectorInvalid ul{display:grid;grid-template-columns:minmax(0,1fr)}

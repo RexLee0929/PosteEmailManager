@@ -205,11 +205,11 @@ async function activityList(element,kind,email='',force=false) {
       const rows=data.rows.map((row,i)=>`<div class="log-entry">${render(row)}${kind==='delivery'?`<button type="button" data-log="${i}">${tr('详情','Details')}</button>`:''}</div>`).join('');
       const emptyLabel=data.partial?tr('已采集的日志中未找到匹配活动。','No matching activity in collected logs.'):tr('暂无匹配记录','No matching records');
       results.hidden=false;
-      const scrollTop=action==='sync'?results.querySelector('.log-scroll')?.scrollTop:0;
+      const scroller=results.closest('dialog')||document.scrollingElement, scrollTop=scroller.scrollTop;
       results.innerHTML=(history&&!data.detail?'':activityNote(data,kind))+`<div class="log-scroll">${rows||(!data.detail?hint(emptyLabel):'')}</div>`;
       const list=results.querySelector('.log-scroll');
       insertPager(list,paging);
-      if(scrollTop)list.scrollTop=scrollTop;
+      if(action==='sync')scroller.scrollTop=scrollTop;
       bindJump(results,n=>{page=n;load('jump');});
       results.querySelectorAll('[data-log]').forEach(b=>b.onclick=()=>{const row=data.rows[Number(b.dataset.log)];detailWindow(row,render(row));});
       results.querySelector('select').onchange=e=>{size=mailPageSize(e.target.value);load('size');};
@@ -222,7 +222,7 @@ async function activityList(element,kind,email='',force=false) {
           results.hidden=!expanded;
         }else if(next)expanded=true;
       }
-      if(['prev','next','size'].includes(action))root.scrollIntoView({block:'start'});
+      if(['prev','next','size','jump','search','reset'].includes(action))results.scrollIntoView({block:'start'});
     } catch(error){
       if(!root.isConnected||current!==seq)return;
       const message=error instanceof TypeError?tr('连接中断，请稍后刷新重试。','Connection lost. Refresh to retry.'):error.message;

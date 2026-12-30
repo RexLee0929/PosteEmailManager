@@ -151,7 +151,7 @@ function settingsDialog(title,content,tabs={}){
       closeChoices();
       buttons.forEach(b=>b.setAttribute('aria-pressed',b===btn));
       root.querySelectorAll('[data-pane]').forEach(el=>el.hidden=el.dataset.pane!==btn.dataset.op);
-      root.scrollTop=0;
+      dialog.scrollTop=0;
       settingsMessage(root,'');
     });
     buttons[0].onclick();
@@ -162,6 +162,7 @@ function settingsMessage(root,text,bad=false){
   if(!root.isConnected||!dialog.open)return;
   const output=dialog.querySelector('.feedback');
   output.classList.toggle('success',!bad);output.textContent=text;
+  if(text&&bad)output.scrollIntoView({block:'nearest'});
 }
 function mailDialog(){
   const root=settingsDialog(tr('WebMail 收发连接','WebMail connections'),`<strong>${esc(state.server)}</strong>
@@ -625,7 +626,7 @@ async function syncUpdated(){
     }
     if(!log?.isConnected)return;
     const list=log.querySelector('.sync-list');
-    if(log.dataset.shown!==String(data.page)||log.dataset.applied!==(log.dataset.filters||''))list.scrollTop=0;
+    if(log.dataset.shown&&(log.dataset.shown!==String(data.page)||log.dataset.applied!==(log.dataset.filters||'')))list.scrollIntoView({block:'start'});
     log.dataset.applied=log.dataset.filters||'';
     list.innerHTML=data.runs.map((run,i)=>`<div class="log-entry">${syncRecord({...run,changes:[],truncated:false},false)}<button type="button" data-run="${i}">${tr('详情','Details')}</button></div>`).join('')||hint(tr('暂无同步记录。','No sync history yet.'));
     list.querySelectorAll('button[data-run]').forEach(btn=>btn.onclick=()=>logWindow(tr('同步详情','Sync details'),syncRecord(data.runs[Number(btn.dataset.run)],true)));
@@ -1255,7 +1256,7 @@ function secretResult(password){
 function attachBoxTabs(email,b,q){
   const area=$('#boxExtra');
   document.querySelectorAll('dialog .segments button').forEach(btn=>btn.addEventListener('click',()=>{
-    const scroll=area.closest('.box-scroll');if(scroll)scroll.scrollTop=0;
+    dialog.scrollTop=0;
   }));
   document.querySelectorAll('[data-box-tab]').forEach(tab=>tab.onclick=async()=>{
     document.querySelectorAll('dialog .segments button').forEach(x=>x.setAttribute('aria-pressed',x===tab));
