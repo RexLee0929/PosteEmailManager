@@ -107,12 +107,7 @@ def flag(name):
 
 
 def get_ip():
-    def parse(text):
-        if '%' in text:
-            raise ValueError()
-        ip = ipaddress.ip_address(text.strip())
-        return getattr(ip, 'ipv4_mapped', None) or ip
-
+    from client_ip import resolve
     try:
         config = json.loads(POLICY.read_text(encoding='utf-8-sig'))
         if set(config) != {'trusted_proxies', 'allow', 'deny'}:
@@ -125,15 +120,7 @@ def get_ip():
     except (OSError, ValueError, TypeError):
         raise Problem('请在服务器检查 access.json 配置', 503) from None
     try:
-        ip = parse(request.remote_addr)
-        if any(ip in n for n in networks['trusted_proxies']):
-            chain = request.headers.get('X-Forwarded-For', '').split(',')
-            if len(chain) > 16:
-                raise ValueError()
-            for item in reversed(chain):
-                if not any(ip in n for n in networks['trusted_proxies']):
-                    break
-                ip = parse(item)
+        ip = resolve(request.remote_addr, request.headers, networks['trusted_proxies'])
     except ValueError:
         raise Problem('无法识别客户端 IP', 403) from None
     if any(ip in n for n in networks['deny']) or (networks['allow'] and not any(ip in n for n in networks['allow'])):
