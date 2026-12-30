@@ -114,6 +114,9 @@ def application(host):
 
     @app.after_request
     def secure(response):
+        if request.endpoint == 'receive':
+            from system_logs import collector_received
+            collector_received('collector_https', '/v1/' + request.view_args['action'], response.status_code)
         response.headers['Cache-Control'] = 'private, no-store'
         return response
 
@@ -143,11 +146,17 @@ def listener():
             raise ValueError()
     except ValueError:
         raise SystemExit('PEM_COLLECTOR_HTTPS_PORT 需为 1–65535 的独立端口') from None
-    server = create_server(application(host), host=bind, port=port, threads=4, channel_timeout=20,
-                           connection_limit=48, max_request_header_size=16384, max_request_body_size=4194305)
+    from system_logs import record
+    try:
+        server = create_server(application(host), host=bind, port=port, threads=4, channel_timeout=20,
+                               connection_limit=48, max_request_header_size=16384, max_request_body_size=4194305)
+    except OSError:
+        record('collector', 'collector_https', 'listener_error')
+        raise
     thread = threading.Thread(target=server.run, name='collector-https', daemon=True)
     thread.start()
     hub.https_running = True
+    record('collector', 'collector_https', 'listener_started')
     logging.info('Collector HTTPS domain=%s upstream=%s:%s signed requests enabled', host, bind, port)
     try:
         yield

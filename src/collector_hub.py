@@ -365,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             logging.error('Collector request failed: %s', type(exc).__name__)
             status, result = 503, dict(ok=False)
+        from system_logs import collector_received
+        collector_received('collector_mtls', self.path, status)
         raw = json.dumps(result).encode()
         self.send_response_only(status)
         self.send_header('Content-Type', 'application/json')
@@ -402,7 +404,8 @@ class Receiver(ThreadingHTTPServer):
                 finally:
                     timer.cancel()
         except OSError:
-            pass
+            from system_logs import record
+            record('collector', 'collector_mtls', 'connection_error')
         finally:
             request.close()
             self.slots.release()
@@ -429,13 +432,17 @@ def listener():
         context.load_cert_chain(cert, key, password=b'')
         server = Receiver((host, port), context)
     except (KeyError, ValueError, OSError) as exc:
+        from system_logs import record
+        record('collector', 'collector_mtls', 'listener_error')
         logging.error('Collector listener unavailable. Check PEM_COLLECTOR_BIND/PORT/CA/CERT/KEY (%s)', type(exc).__name__)
         yield
         return
     with server:
+        from system_logs import record
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         _running = True
+        record('collector', 'collector_mtls', 'listener_started')
         try:
             yield
         finally:

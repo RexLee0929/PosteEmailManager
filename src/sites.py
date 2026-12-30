@@ -22,7 +22,8 @@ def select_site():
         g.sites = site_list(db)
         ids = [item['id'] for item in g.sites]
         if requested not in ids:
-            if request.endpoint in ('state', 'webmail.state', 'setup', 'login', 'logout', 'options', 'finish', 'remove', 'modules', 'storage', 'database', 'verify_session'):
+            if request.endpoint in ('state', 'webmail.state', 'setup', 'login', 'logout', 'options', 'finish', 'remove', 'modules', 'storage', 'database', 'verify_session',
+                                    'system_log_list', 'system_log_export', 'system_log_settings'):
                 requested = ids[0] if ids else ''
             elif requested or (ids and 'default' not in ids):
                 raise Problem(tr('邮局已变更，请重新选择。', 'Select a connected server again.'), 409)

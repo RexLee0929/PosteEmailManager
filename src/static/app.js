@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const app = $('#app'), dialog = $('#dialog');
 let state, tab = 'overview', messageTimer, page = 1, query = '', domains = [], templates = {}, serial = 0;
-const labels={overview:tr('监控面板','Dashboard'),boxes:tr('邮箱管理','Mailboxes'),rules:tr('Sieve 模板','Sieve templates'),operations:tr('邮件管控','Mail controls'),activity:tr('邮局日志','Mail logs'),syncLog:tr('同步日志','Sync log'),doctor:'MailDoctor',audit:tr('管理审计','Audit log'),preferences:tr('设置','Settings')};
+const labels={overview:tr('监控面板','Dashboard'),boxes:tr('邮箱管理','Mailboxes'),rules:tr('Sieve 模板','Sieve templates'),operations:tr('邮件管控','Mail controls'),activity:tr('邮局日志','Mail logs'),syncLog:tr('同步日志','Sync log'),systemLog:tr('系统日志','System logs'),doctor:'MailDoctor',audit:tr('管理审计','Audit log'),preferences:tr('设置','Settings')};
 const icon=name=>`<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/static/icons.svg#${name}"/></svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const brand = `<div class="brand"><img src="/static/logo.svg" alt="${tr('飞燕','Swallow')}" width="42" height="42"><span>PosteEmailManager<small>${PEM_VERSION}</small></span></div>`;
@@ -224,9 +224,11 @@ function managerHome(){
     ${button(tr('添加邮局','Add mail server'),'siteAdd','plus','primary wide')}</section>
     <section class="panel" id="runtime"></section>${networkPanel()}${databasePanel()}<section class="panel"><h2>${icon('globe')}${tr('界面语言','Display language')}</h2>${languageForm()}</section></div>
     <div class="pref-column">${securityPanels()}</div>
-    <div class="pref-column pref-wide">${modulesPanel()}</div></div>${credits()}</section>`;
+    <div class="pref-column pref-wide">${modulesPanel()}<details class="panel" id="unboundSystemLogs"><summary>${labels.systemLog}</summary><div></div></details></div></div>${credits()}</section>`;
   renderRuntime();
   bindModules(app);
+  const logs=$('#unboundSystemLogs');
+  logs.ontoggle=()=>{if(logs.open&&!logs.dataset.loaded){logs.dataset.loaded='1';systemLogsPage(logs.lastElementChild);}};
 }
 function securityPanels(){
   const account=state.site?`<div class="mobile account">${esc(state.manager)}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`:'';
@@ -251,7 +253,7 @@ function connectionPanel(){
   return `<div class="panel connection"><h2>${tr('邮局连接','Mail server connection')}</h2><div class="item"><strong>${esc(state.server)}</strong>${stamp(state.monitor?tr('已配置监控','Monitoring configured'):tr('基础监控','Basic monitoring'),state.monitor?'ok':'neutral')}</div><div class="item">${stamp(tlsNames[state.tlsMode],state.tlsMode==='test'?'warning':'ok')}<div class="row">${button(tr('测试连接','Test connection'),'probeCurrent','pulse')}${button(tr('更改验证方式','Change TLS settings'),'tls')}</div></div><div id="currentProbe" aria-live="polite"></div>${hint(tr('在 Poste.io 的 System settings → Monitoring 启用远程监控，复制只读令牌。','Enable remote monitoring in Poste.io under System settings → Monitoring and copy its read-only token.'))}<form id="monitor" data-1p-ignore="true" class="row"><input data-1p-ignore="true" type="password" name="monitorToken" placeholder="${tr('输入新的监控令牌','Enter a new monitoring token')}" aria-label="${tr('监控令牌','Monitoring token')}" autocomplete="off" required>${submit(tr('验证并保存','Verify and save'))}</form>${state.monitor?button(tr('移除监控令牌','Remove monitoring token'),'removeMonitor','','danger'):''}</div>`;
 }
 function shell() {
-  app.innerHTML = `<div class="shell"><aside>${brand}<nav aria-label="${tr('主要功能','Main navigation')}">${Object.entries(labels).map(([id,label],i)=>`<button type="button" data-do="${id}">${icon(id)}<span class="desktop-title">${label}</span><span class="mobile-title">${[tr('监控','Home'),tr('邮箱','Mail'),tr('模板','Rules'),tr('管控','Controls')][i]||label}</span></button>`).join('')}${!hasWebmail()?'':button('WebMail','webmail','external-link')}${button(tr('更多','More'),'more','more','more-nav')}</nav><footer><span>${esc(state.manager)}</span>${button(tr('退出登录','Sign out'),'logout','logout')}</footer></aside>
+  app.innerHTML = `<div class="shell"><aside>${brand}<nav aria-label="${tr('主要功能','Main navigation')}">${Object.entries(labels).map(([id,label],i)=>`<button type="button" data-do="${id}">${icon(id==='systemLog'?'activity':id)}<span class="desktop-title">${label}</span><span class="mobile-title">${[tr('监控','Home'),tr('邮箱','Mail'),tr('模板','Rules'),tr('管控','Controls')][i]||label}</span></button>`).join('')}${!hasWebmail()?'':button('WebMail','webmail','external-link')}${button(tr('更多','More'),'more','more','more-nav')}</nav><footer><span>${esc(state.manager)}</span>${button(tr('退出登录','Sign out'),'logout','logout')}</footer></aside>
   <section class="workspace"><header><div><div class="eyebrow">${esc(new URL(state.server).host)}</div><h1 id="title"></h1></div><div class="row">${webmail()}${button(tr('新建邮箱','New mailbox'),'new','plus','primary')}</div></header><div id="view"></div>${credits()}</section></div>`;
 }
 function overviewSyncError(data){
@@ -349,6 +351,8 @@ async function show(name,force=false) {
       if(current===serial)overviewSyncError(state.syncStatus);
     } else if(name==='syncLog') {
       await syncLogPage(view);
+    } else if(name==='systemLog') {
+      await systemLogsPage(view);
     } else if(name==='boxes') {
       await mailboxes(view,current,force);
     } else if(name==='rules') {
@@ -606,7 +610,7 @@ document.addEventListener('click',async e=>{
       case 'mailPassword': mailPassword(email);break;
       case 'manageMailAccess':
         if(await edit(email))$('#dialog [data-box-tab=webmail]')?.click();break;
-      case 'more': modal(tr('更多功能','More tools'),`<div class="more-grid">${Object.entries(labels).slice(4).map(([id,label])=>button(label,id,id)).join('')}${webmail()}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`); break;
+      case 'more': modal(tr('更多功能','More tools'),`<div class="more-grid">${Object.entries(labels).slice(4).map(([id,label])=>button(label,id,id==='systemLog'?'activity':id)).join('')}${webmail()}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`); break;
       case 'refresh': await runSync();break;
       case 'new': await create(); break;
       case 'prev': case 'next': await mailboxes($('#view'),serial,false,page+(action==='next'?1:-1)); break;

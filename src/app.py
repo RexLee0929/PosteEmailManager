@@ -925,6 +925,7 @@ def audit():
 
 
 runtime_status.register(app)
+system_logs.register(app, fresh)
 data_policy.register(app, fresh, lock)
 
 

@@ -1,0 +1,12 @@
+.system-logs .row{flex-wrap:wrap}
+.system-logs .system-log-sources button[aria-pressed=true],.system-logs .system-log-period button[aria-pressed=true]{background:#e6f6ef;border-color:var(--green);color:var(--green);font-weight:600}
+.system-log-custom{margin-top:.75rem;align-items:end}
+.system-log-custom small{flex-basis:100%;color:var(--muted)}
+.system-log-custom[hidden],.system-log-pages[hidden]{display:none}
+.system-log-range{color:var(--muted);font-size:.85rem}
+.system-logs table td:first-child,.system-logs table td:last-child{white-space:nowrap}
+.system-log-pages{justify-content:flex-end;margin-top:.65rem}
+.system-log-settings{margin-top:1rem;border-top:1px solid var(--line);padding-top:.8rem}
+.system-log-settings form{align-items:end}
+#unboundSystemLogs .system-logs{margin:0;box-shadow:none;border:0;padding-inline:0}
+@media(max-width:38rem){.system-log-custom label{flex-basis:100%}.system-logs .system-log-pages{justify-content:center}}

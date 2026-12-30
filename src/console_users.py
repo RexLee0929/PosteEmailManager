@@ -14,7 +14,7 @@ from store import (ConsoleLogin, ConsolePasskey, ConsoleUser, Session, console_s
 ROLES = ('admin', 'tester')
 READS = {'boxes', 'box', 'box_activity', 'domains', 'sieve_effect', 'audit', 'health', 'runtime', 'sync_status',
          'activity_logs', 'activity_summary', 'activity_detail', 'doctor_domains', 'collector_status',
-         'storage', 'data_settings', 'console_users'}
+         'storage', 'data_settings', 'console_users', 'system_log_list', 'system_log_export'}
 QUERIES = {'mail_ops': ('list', 'preview'), 'smtp_list': ('list',), 'database': ('check',),
            'sieve_batch': ('preview',), 'passwords': ('list', 'refresh'), 'enter_webmail': ('options',)}
 
