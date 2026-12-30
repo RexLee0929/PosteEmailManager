@@ -39,6 +39,7 @@ if __name__ == '__main__' and sys.argv[1:2] == ['database-migrate']:
 from poste import (InvalidLogin, Poste, Problem, address, generate_password, local_testing,
                    origin, tls_policy)
 import activity
+import console_users
 import collector_hub
 import collector_https
 import runtime_status
@@ -211,19 +212,28 @@ def protect():
         g.only = passkey_only(db)
         g.login = db.get(ConsoleLogin, g.sid) if g.manager else None
         reason = session_problem(g.login, g.ip, g.only, now)
+        if not reason:
+            user = console_users.account(db, owner=g.login.owner)
+            if user:
+                g.manager, g.role, g.owner = user.email, user.role, user.owner
+            else:
+                reason = 'revoked'
         if reason:
             g.login = None
         elif request.headers.get('X-PEM-Session', session_marker()) != session_marker():
             return jsonify(error=tr('登录账户已切换，请刷新页面。', 'Session changed. Reload the page.'), sessionError='changed'), 409
         elif now - g.login.last_seen >= 60 and not (request.endpoint == 'sync_status' and request.args.get('brief') == '1'):
             g.login.last_seen = now
+        if delegated and g.login and g.role != 'admin':
+            raise Problem(tr('测试员不能代登录邮箱。', 'Testers cannot open delegated mailboxes.'), 403)
         if not delegated:
             if request.endpoint in ('state', 'setup', 'login', 'options', 'finish'):
                 return
             if not g.login:
                 message = tr('访问 IP 已变化，请重新登录并检查反向代理配置。', 'Client IP changed. Sign in again and check your reverse proxy.') if reason == 'ip_changed' else tr('会话已过期，请重新登录。', 'Session expired. Sign in again.')
                 return jsonify(error=message, sessionError=reason), 401
-            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session'):
+            console_users.authorize()
+            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session', 'console_users'):
                 raise Problem(tr('请先添加邮局。', 'Add a mail server first.'), 409)
 
 
@@ -314,9 +324,11 @@ def home():
 @app.get('/api/state')
 def state():
     with Session() as db:
-        keys = [dict(id=k.uid, name=k.name) for k in db.scalars(select(ConsolePasskey))]
+        keys = [dict(id=k.uid, name=k.name) for k in console_users.keys(db, g.owner)] if g.login else []
+        has_key = bool(keys) if g.login else bool(db.scalar(select(ConsolePasskey.uid).limit(1)))
         data = dict(site=g.site, sites=g.sites if g.login else [], initialized=bool(g.manager),
-                    authenticated=bool(g.login), passkeyOnly=g.only, hasPasskey=bool(keys),
+                    authenticated=bool(g.login), passkeyOnly=g.only, hasPasskey=has_key,
+                    role=g.get('role'), readOnly=g.get('role') != 'admin',
                     webmailEnabled=g.webmail_enabled, title=value(db, 'page_title') if g.site else '')
         if g.login:
             first = not db.get(Site, 'default')
@@ -340,13 +352,16 @@ def state():
         return data
 
 
-def new_session(db, via):
+def new_session(db, via, owner=''):
+    user = console_users.account(db, owner=owner)
+    if not user:
+        raise Problem('账户不可用', 403)
     now = int(time.time())
     token = secrets.token_urlsafe(32)
     db.execute(delete(ConsoleLogin).where((ConsoleLogin.token == g.sid) | (ConsoleLogin.issued <= now - SESSION_MAX) | (ConsoleLogin.last_seen <= now - SESSION_IDLE)))
-    db.add(ConsoleLogin(token=digest(token), ip=g.ip, issued=now, verified=now, last_seen=now, via=via))
+    db.add(ConsoleLogin(token=digest(token), owner=owner, ip=g.ip, issued=now, verified=now, last_seen=now, via=via))
     db.execute(delete(Attempt).where(Attempt.ip == g.ip))
-    log(db, g.ip, '通行密钥登录' if via == 'passkey' else '密码登录')
+    log(db, g.ip, '通行密钥登录' if via == 'passkey' else '密码登录', user.email)
     response = jsonify(ok=True, site=current_site.get())
     response.set_cookie(COOKIE, token, secure=SECURE, httponly=True, samesite='Strict', max_age=SESSION_MAX)
     return response
@@ -607,17 +622,20 @@ def login():
             blocked(db)
             if not g.manager or passkey_only(db):
                 raise Problem('密码登录不可用', 403)
-            verifier = console_value(db, 'password')
+            email = field('admin').lower()
+            user = console_users.account(db, email=email)
+            verifier = user.password if user else console_value(db, 'password')
         valid = check_password_hash(verifier, field('password', 256, False))
-        if not valid or field('admin').lower() != g.manager:
+        verifying = request.endpoint == 'verify_session'
+        if not valid or not user or (verifying and user.owner != g.owner):
             record_failure()
         with Session.begin() as db:
             blocked(db)
-            if passkey_only(db) or verifier != console_value(db, 'password'):
+            if passkey_only(db) or user != console_users.account(db, owner=user.owner):
                 raise Problem('密码登录不可用', 403)
-            if request.endpoint == 'verify_session':
+            if verifying:
                 return verify_current(db, 'password')
-            return new_session(db, 'password')
+            return new_session(db, 'password', user.owner)
 
 
 @app.post('/api/manager/password')
@@ -630,9 +648,10 @@ def manager_password():
     with lock:
         with Session() as db:
             blocked(db)
-            verifier = console_value(db, 'password')
-            if not db.get(ConsoleLogin, g.sid):
+            user = console_users.account(db, owner=g.owner)
+            if not user or not db.get(ConsoleLogin, g.sid):
                 raise Problem('请先登录', 401)
+            verifier = user.password
         if not check_password_hash(verifier, old):
             try:
                 record_failure()
@@ -643,13 +662,11 @@ def manager_password():
         updated = generate_password_hash(new)
         with Session.begin() as db:
             blocked(db)
-            if not db.get(ConsoleLogin, g.sid) or console_value(db, 'password') != verifier:
+            if not db.get(ConsoleLogin, g.sid) or user != console_users.account(db, owner=g.owner):
                 raise Problem('请先登录', 401)
-            console_save(db, 'password', updated)
-            db.execute(delete(ConsoleLogin))
+            console_users.save_password(db, g.owner, updated)
             db.execute(delete(Attempt).where(Attempt.ip == g.ip))
-            log(db, g.ip, '修改 PEM 管理员密码')
-        challenges.clear()
+            log(db, g.ip, '修改 PEM 登录密码', g.manager)
     response = jsonify(ok=True)
     response.delete_cookie(COOKIE, secure=SECURE, httponly=True, samesite='Strict')
     return response
@@ -710,11 +727,11 @@ def options():
     uv = UserVerificationRequirement.REQUIRED
     if mode == 'register':
         with Session() as db:
-            exclude = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(k.credential)) for k in db.scalars(select(ConsolePasskey))]
+            exclude = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(k.credential)) for k in console_users.keys(db, g.owner)]
             if len(exclude) >= 12:
                 raise Problem('最多注册 12 个通行密钥')
             opts = generate_registration_options(rp_id=RP, rp_name='PosteEmailManager', user_name=g.manager,
-                user_id=base64url_to_bytes(console_value(db, 'handle')), exclude_credentials=exclude,
+                user_id=base64url_to_bytes(g.owner or console_value(db, 'handle')), exclude_credentials=exclude,
                 authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED,
                     require_resident_key=True, user_verification=uv))
     else:
@@ -748,12 +765,15 @@ def finish():
                     name = field('name', 80) or '通行密钥'
                     if db.get(ConsolePasskey, digest(cid)):
                         raise Problem('该通行密钥已经注册')
-                    db.add(ConsolePasskey(uid=digest(cid), credential=cid, name=name,
+                    if not db.get(ConsoleLogin, g.sid) or len(console_users.keys(db, g.owner)) >= 12:
+                        raise Problem('通行密钥请求已失效，请重试', 403)
+                    db.add(ConsolePasskey(uid=digest(cid), owner=g.owner, credential=cid, name=name,
                                    public=bytes_to_base64url(result.credential_public_key), counter=result.sign_count))
-                    log(db, g.ip, '注册通行密钥', name)
+                    log(db, g.ip, '注册通行密钥', g.manager + ' · ' + name)
                     return {'ok': True}
                 key = db.get(ConsolePasskey, digest(credential['id']))
-                if not key or credential['response'].get('userHandle') != console_value(db, 'handle'):
+                user = console_users.account(db, owner=key.owner) if key else None
+                if not user or credential['response'].get('userHandle') != user.handle or (mode == 'verify' and key.owner != g.owner):
                     raise Problem('通行密钥验证失败', 403)
                 result = verify_authentication_response(**args, credential_public_key=base64url_to_bytes(key.public),
                                                         credential_current_sign_count=key.counter)
@@ -762,7 +782,7 @@ def finish():
                 key.counter = result.new_sign_count
                 if mode == 'verify':
                     return verify_current(db, 'passkey')
-                return new_session(db, 'passkey')
+                return new_session(db, 'passkey', key.owner)
         except (WebAuthnException, ValueError, TypeError, AttributeError, KeyError, IndexError):
             raise Problem('通行密钥验证失败', 403) from None
 
@@ -772,14 +792,15 @@ def remove():
     fresh()
     with lock, Session.begin() as db:
         key = db.get(ConsolePasskey, field('id', 64))
-        if not key or (passkey_only(db) and len(db.scalars(select(ConsolePasskey.uid)).all()) <= 1):
+        if not key or key.owner != g.owner or (passkey_only(db) and len(console_users.keys(db, g.owner)) <= 1):
             raise Problem('通行密钥不存在或必须保留最后一把密钥')
         db.delete(key)
-        db.execute(delete(ConsoleLogin).where(ConsoleLogin.token != g.sid))
-        log(db, g.ip, '移除通行密钥', key.name)
+        db.execute(delete(ConsoleLogin).where(ConsoleLogin.owner == g.owner, ConsoleLogin.token != g.sid))
+        log(db, g.ip, '移除通行密钥', g.manager + ' · ' + key.name)
     return {'ok': True}
 
 
+console_users.register(app, field, fresh, lock)
 templates_api.register(app, poste, field, flag, lock)
 if WEBMAIL_AVAILABLE:
     mail_access.register(app, poste, field, fresh, lock)

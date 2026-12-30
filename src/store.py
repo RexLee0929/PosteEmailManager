@@ -156,8 +156,18 @@ class ConsoleSetting(Control):
     value = Column(Text, nullable=False)
 
 
+class ConsoleUser(Control):
+    __tablename__ = 'pem_users'
+    email = Column(String(254), primary_key=True)
+    handle = Column(String(64), unique=True, nullable=False)
+    password = Column(Text, nullable=False)
+    role = Column(String(16), nullable=False)
+    enabled = Column(Integer, nullable=False, default=1)
+
+
 class ConsoleLogin(Control):
     __tablename__ = 'pem_logins'
+    owner = Column(String(64), nullable=False, default='', server_default='')
     token = Column(String(64), primary_key=True)
     ip = Column(String(45), nullable=False)
     via = Column(String(20), nullable=False)
@@ -168,6 +178,7 @@ class ConsoleLogin(Control):
 
 class ConsolePasskey(Control):
     __tablename__ = 'pem_passkeys'
+    owner = Column(String(64), nullable=False, default='', server_default='')
     uid = Column(String(64), primary_key=True)
     credential = Column(Text, nullable=False)
     public = Column(Text, nullable=False)
@@ -454,7 +465,12 @@ if pending_file.exists() or active_file.exists():
     Session.configure(bind=engine)
 
 if not database_transfer.offline:
+    from sqlalchemy import inspect
     Control.metadata.create_all(engine)
+    with engine.begin() as connection:
+        for table in (ConsoleLogin.__tablename__, ConsolePasskey.__tablename__):
+            if 'owner' not in {col['name'] for col in inspect(connection).get_columns(table)}:
+                connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN owner VARCHAR(64) NOT NULL DEFAULT ''")
     prepare_site()
     with Session.begin() as db:
         if not db.get(Site, 'default') and value(db, 'admin'):
@@ -478,7 +494,7 @@ def reset_admin_password(db):
     if password != getpass('再次输入新密码：'):
         raise SystemExit('两次输入的密码不一致')
     console_save(db, 'password', generate_password_hash(password))
-    db.execute(delete(ConsoleLogin))
+    db.execute(delete(ConsoleLogin).where(ConsoleLogin.owner == ''))
     log(db, 'CLI', '重置 PEM 管理员密码')
 
 
@@ -496,7 +512,7 @@ def cli():
     policy.add_argument('--site', help=argparse.SUPPRESS)
     commands.add_parser('status', help='显示 PEM 后端和有效开关')
     commands.add_parser('sites', help='列出绑定的邮局 ID、名称和地址')
-    commands.add_parser('reset-admin-password', help='重置 PEM 管理员密码并吊销全部会话')
+    commands.add_parser('reset-admin-password', help='重置初始 PEM 管理员密码并吊销该账户的全部会话')
     unlink = commands.add_parser('unlink', help='停服后解除指定邮局绑定')
     unlink.add_argument('--site', required=True, metavar='ID')
     unlink.add_argument('--confirm', required=True, metavar='URL')
@@ -546,7 +562,7 @@ def cli():
         elif args.action == 'passkey-only':
             if args.site is not None:
                 parser.error('passkey-only 已改为 PEM 全局设置，请移除 --site 参数')
-            if args.mode == 'on' and not db.scalar(select(ConsolePasskey.uid).limit(1)):
+            if args.mode == 'on' and not db.scalar(select(ConsolePasskey.uid).where(ConsolePasskey.owner == '').limit(1)):
                 raise SystemExit('请先在网页中注册 PEM 通行密钥')
             console_save(db, 'only', args.mode)
             db.execute(delete(ConsoleLogin))

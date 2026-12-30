@@ -27,9 +27,9 @@ async function ask(message){
 }
 async function reauthenticate(){
   const only=state.passkeyOnly,admin=state.manager;
-  const message=tr(`已超过 ${state.reauthMinutes} 分钟的复核有效期。请验证 PEM 本地管理员 ${admin}，通过后将继续本次操作。`,`Your verification has expired (${state.reauthMinutes} min). Verify local PEM administrator ${admin} to continue.`);
+  const message=tr(`已超过 ${state.reauthMinutes} 分钟的复核有效期。请验证 PEM 本地账户 ${admin}，通过后将继续本次操作。`,`Your verification has expired (${state.reauthMinutes} min). Verify local PEM account ${admin} to continue.`);
   return promptDialog(tr('再次验证身份','Verify your identity'),message,`
-    ${only?'':`<form method="post" data-1p-ignore="true">${input(tr('PEM 管理员密码','PEM admin password'),'password','password','','required autofocus autocomplete="off"')}
+    ${only?'':`<form method="post" data-1p-ignore="true">${input(tr('PEM 登录密码','PEM password'),'password','password','','required autofocus autocomplete="off"')}
       ${hint(tr('连续两次密码错误将封禁当前 IP。','Two consecutive incorrect passwords will block this IP.'))}${submit(tr('验证并继续','Verify and continue'))}</form>`}
     ${only||state.hasPasskey?`<button type="button" class="wide" data-key-login ${only?'autofocus':''}>${icon('key')}${tr('使用通行密钥验证','Verify with a passkey')}</button>`:''}
     <div class="feedback" role="alert"></div><button type="button" class="wide" data-cancel>${tr('取消','Cancel')}</button>`,box=>{

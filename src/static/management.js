@@ -127,6 +127,7 @@ function signature(){
   const f=$('#template');return f?JSON.stringify([f.elements.name.value,f.elements.script.value,f.elements.default.checked,boundDomains(f)]):'';
 }
 async function canSwitch(){
+  if(state?.readOnly)return true;
   const f=$('#template');
   return !f||(!f.dataset.busy&&(signature()===ruleSnapshot||await ask(tr('放弃尚未保存的模板修改？','Discard unsaved template changes?'))));
 }
@@ -160,7 +161,7 @@ function ruleWorkspace(id, draft) {
     ${rows.length>5?`<input type="search" id="ruleFilter" placeholder="${tr('查找模板','Find templates')}" aria-label="${tr('查找模板','Find templates')}">`:''}
     <div class="rule-list">${rows.map((r,i)=>`<button type="button" data-do="selectRule" data-id="${esc(r.id)}" aria-pressed="${r===current}"><b>${String(i+1).padStart(2,'0')}</b><span class="rule-meta">${esc(r.name)}<small>${esc(r.domains.join(tr('、',', '))||tr('未绑定','Unbound'))}</small></span>${r.default?stamp(tr('默认','Default')):''}</button>`).join('')||hint(ruleHost?tr('当前筛选下暂无模板。','No templates match this filter.'):tr('可先保存模板，稍后再绑定域名。','You can save a template now and bind domains later.'))}</div>
     ${hint(tr('新建邮箱时会勾选该域名的所有默认模板。已有邮箱可在详情中单独应用。','All default templates for the domain are selected when creating a mailbox. Apply them individually to existing mailboxes in mailbox details.'))}</div>
-    <div class="panel editor"><div class="between"><h2>${current?tr('编辑模板','Edit template'):tr('新建模板','New template')}</h2><div class="row">${index>0?button(tr('上移','Move up'),'up'):''}${index>=0&&index<rows.length-1?button(tr('下移','Move down'),'down'):''}${current?button(tr('复制','Duplicate'),'duplicate','copy'):''}</div></div>
+    <div class="panel editor"><div class="between"><h2>${state.readOnly?tr('模板详情','Template details'):current?tr('编辑模板','Edit template'):tr('新建模板','New template')}</h2><div class="row">${index>0?button(tr('上移','Move up'),'up'):''}${index>=0&&index<rows.length-1?button(tr('下移','Move down'),'down'):''}${current?button(tr('复制','Duplicate'),'duplicate','copy'):''}</div></div>
     <form id="template" data-revision="${current?.revision||0}"><div class="name-row">${input(tr('模板名称','Template name'),'name','text',tr('例如 垃圾邮件归档','e.g. Archive spam'),`required maxlength="80" value="${esc(item.name)}"`)}<label class="check"><input type="checkbox" name="default" ${item.default?'checked':''}>${tr('建箱默认勾选','Selected by default for new mailboxes')}</label></div>
     ${bindingFields(item)}
     <div class="source"><div class="between"><strong>${tr('Sieve 脚本','Sieve script')}</strong><div class="row">${button(tr('垃圾邮件示例','Spam example'),'spam')}${button(tr('标记已读示例','Mark as read example'),'seen')}</div></div><textarea aria-label="${tr('Sieve 脚本','Sieve script')}" name="script" required rows="10" spellcheck="false" placeholder="${tr('输入脚本，或选择上方示例','Enter a script or choose an example above')}"></textarea>
@@ -279,7 +280,7 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
     <td>${boxBadge(b.super_admin?'super':b.domain_admin?'admin':'user',roleName(b))}</td>
     <td>${b.redirect_only?boxBadge('redirect',tr('仅转发','Forward only')):b.internal_only?boxBadge('internal',tr('仅内部','Internal only')):boxBadge('boxes',tr('标准邮箱','Standard'))}</td>
     <td class="batch-effect"></td><td>${statusMark(b)}</td><td>${esc(dayText(b.created)||'—')}</td>
-    <td><div class="row">${button(b.pinned?tr('取消置顶','Unpin'):tr('置顶','Pin'),b.pinned?'unpinBox':'pinBox','',b.pinned?'primary':'')}${button(tr('编辑','Edit'),'edit')}${state.webmailEnabled&&!b.disabled&&!b.redirect_only&&(!b.super_admin||b.address===state.admin)?button('WebMail','mailLogin','external-link'):''}${canResetPassword(b,b.address)?button(tr('重置密码','Reset password'),'resetPassword','','danger'):''}${!b.super_admin?button(b.disabled?tr('启用','Enable'):tr('停用','Disable'),b.disabled?'enable':'disable'):''}</div></td></tr>`).join('')}</tbody></table>`;
+    <td><div class="row">${button(b.pinned?tr('取消置顶','Unpin'):tr('置顶','Pin'),b.pinned?'unpinBox':'pinBox','',b.pinned?'primary':'')}${button(state.readOnly?tr('详情','Details'):tr('编辑','Edit'),'edit')}${state.webmailEnabled&&!b.disabled&&!b.redirect_only&&(!b.super_admin||b.address===state.admin)?button('WebMail','mailLogin','external-link'):''}${canResetPassword(b,b.address)?button(tr('重置密码','Reset password'),'resetPassword','','danger'):''}${!b.super_admin?button(b.disabled?tr('启用','Enable'):tr('停用','Disable'),b.disabled?'enable':'disable'):''}</div></td></tr>`).join('')}</tbody></table>`;
   results.scrollLeft=left;
   while(results.nextElementSibling)results.nextElementSibling.remove();
   results.parentElement.querySelector('.mail-pager')?.remove();
@@ -337,7 +338,9 @@ async function edit(email,retry=''){
     <div class="box-scroll"><section id="boxExtra" hidden></section>
     <section id="profile">${detail?hint(detail):''}${b.disabled?hint(tr('停用期间无法读取实际配额。','Quota is unavailable while this mailbox is disabled.')):''}${q?`<div class="cards">${quota(tr('存储空间','Storage'),'storage','MB')}${quota(tr('邮件数量','Message count'),'count',tr('封','messages'))}</div>`:''}<div id="boxTrend">${state.collectorEnabled?hint(tr('正在读取每日统计…','Loading daily counts…')):trend(null)}</div><dl>${facts.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>
     <form id="edit" data-email="${esc(email)}">${data.sieveReadFailed?`<div class="alert warning">${esc(tr('Poste.io 返回 500。空白或缺失的 Default 脚本可能导致此错误。先在邮局核对现有规则，确认无规则后可填入一行注释，保存时会覆盖原脚本。','Poste.io returned 500. The Default script may be empty or missing. Check the original on the server first. If no rules are needed, insert a comment and confirm the overwrite.'))}${button(tr('插入空规则注释','Insert no-rule comment'),'emptySieve')}</div>`:script==null?hint(tr('读取当前脚本失败，请确认原有内容后再覆盖。','Could not load the current script. Check the original before overwriting it.')):''}<section id="composer"></section>${submit(tr('覆盖保存规则','Overwrite rules'))}</form></div>`);
-  compose(email.split('@')[1],retry||script||'');boxTab(!!retry); attachBoxTabs(email,b,q);
+  if(state.readOnly)$('#edit').innerHTML=`<pre>${esc(script??tr('无可用脚本','No script available'))}</pre>`;
+  else compose(email.split('@')[1],retry||script||'');
+  boxTab(!!retry); attachBoxTabs(email,b,q);
   const chart=$('#boxTrend');
   if(state.collectorEnabled)api('box/activity?email='+encodeURIComponent(email)).then(({stats,sampledAt,cached})=>{
     if(!chart.isConnected||!dialog.open)return;

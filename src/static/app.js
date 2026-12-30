@@ -208,11 +208,11 @@ function auth() {
   const setup = !state.initialized;
   app.innerHTML = `<div class="auth"><aside>${brand}<div class="intro"><div class="art"><svg viewBox="0 0 360 230" aria-hidden="true"><circle cx="182" cy="115" r="105"/><circle cx="182" cy="115" r="84"/><path stroke-dasharray="5 8" d="M0 160Q63 63 180 107T360 50"/><g transform="translate(111 57) rotate(-12 70 50)"><rect width="142" height="104" rx="13"/><path d="M2 8l69 55 69-55M4 98l50-49m83 49L88 49"/></g><circle class="seal" cx="248" cy="149" r="30"/><path class="tick" d="M235 149l9 9 17-19"/></svg></div><h1>${tr('管理你的邮局','Manage your mail server')}</h1><p>${tr('邮箱、过滤规则与服务状态，集中管理。','Manage mailboxes, filters and service health in one place.')}</p></div><small>POSTE.IO &nbsp; / &nbsp; MAIL ADMINISTRATION</small></aside>
   <section><div class="login"><div class="between"><div class="eyebrow">PosteEmailManager</div>${button(tr('语言','Language'),'languageSettings','globe')}</div><h1>${setup?tr('创建 PEM 管理员','Create PEM administrator'):tr('登录 PEM 管理后台','Sign in to PEM')}</h1>
-  ${hint(setup?tr('创建独立的本地账户。登录后即可添加或管理 Poste.io 邮局。','Create a local account to add or manage Poste.io servers after signing in.'):tr('使用 PosteEmailManager 本地管理员账户登录。','Use your local PosteEmailManager administrator account.'))}
+  ${hint(setup?tr('创建独立的本地账户。登录后即可添加或管理 Poste.io 邮局。','Create a local account to add or manage Poste.io servers after signing in.'):tr('使用 PosteEmailManager 本地账户登录。','Use your local PosteEmailManager account.'))}
     ${setup?`<div>${input(tr('初始化口令','Setup token'),'token','password',tr('服务器生成的 15 分钟口令','15-minute token generated on the server'),'required autocomplete="off"')}<details class="token-help"><summary>${tr('如何获取口令','Get a setup token')}</summary><p>${tr('在服务器的程序目录下，以 root 身份执行（使用项目虚拟环境）','From the application directory as root, use the project virtual environment')}</p><code>${setupCommand}</code><p>${tr('Docker 部署时，在容器内以服务账号执行','For Docker, run inside the container as the service user')}</p><code>python app.py setup-token</code></details></div>`:''}
   ${setup || !state.passkeyOnly ? `<form method="post" id="${setup?'setup':'login'}">
-    ${input(tr('PEM 管理员邮箱','PEM admin email'),'admin','email','admin@example.com','required autocomplete="username" autocapitalize="off" spellcheck="false"')}
-    ${input(tr('PEM 管理员密码','PEM admin password'),'password','password',setup?tr('8 至 256 个字符','8 to 256 characters'):tr('请输入密码','Enter password'),setup?'required minlength="8" maxlength="256" autocomplete="new-password"':'required autocomplete="current-password"')}
+    ${input(tr('PEM 登录邮箱','PEM email'),'admin','email','admin@example.com','required autocomplete="username" autocapitalize="off" spellcheck="false"')}
+    ${input(tr('PEM 登录密码','PEM password'),'password','password',setup?tr('8 至 256 个字符','8 to 256 characters'):tr('请输入密码','Enter password'),setup?'required minlength="8" maxlength="256" autocomplete="new-password"':'required autocomplete="current-password"')}
     ${setup?input(tr('确认密码','Confirm password'),'confirm','password','','required minlength="8" maxlength="256" autocomplete="new-password"'):hint(tr('连续两次密码错误将封禁当前 IP。','Two consecutive incorrect passwords will block this IP.'))}
     ${submit(setup?tr('创建并登录','Create and sign in'):tr('登录','Sign in'))}</form>`:''}
   ${!setup&&(state.hasPasskey||state.passkeyOnly)?button(tr('使用通行密钥登录','Sign in with a passkey'),'passkey','key','wide'):''}<div class="feedback" role="alert"></div>${webmail()}${credits()}</div></section></div>`;
@@ -230,8 +230,8 @@ function managerHome(){
 }
 function securityPanels(){
   const account=state.site?`<div class="mobile account">${esc(state.manager)}${button(tr('退出登录','Sign out'),'logout','logout')}</div>`:'';
-  return `${account}<section class="panel"><h2>${icon('security')}${tr('PEM 管理员密码','PEM admin password')}</h2>
-        ${hint(tr(`修改 ${state.manager} 的管理后台密码后，所有 PEM 会话将注销，请重新登录。`,`Changing the console password for ${state.manager} signs out all PEM sessions. Sign in again afterwards.`))}
+  return `${account}${userPanel()}<section class="panel"><h2>${icon('security')}${tr('我的登录密码','My password')}</h2>
+        ${hint(tr(`修改密码后，${state.manager} 的所有会话将注销。`,`Changing the password signs ${state.manager} out of all sessions.`))}
         <form id="managerPassword" method="post">
           ${input(tr('当前密码','Current password'),'currentPassword','password','','required autocomplete="current-password"')}
           ${input(tr('新密码','New password'),'newPassword','password',tr('12 至 256 个字符','12 to 256 characters'),'required minlength="12" autocomplete="new-password"')}
@@ -309,6 +309,7 @@ async function start() {
     const data=await api('state');
     if(current!==serial||!pemSite.bind(data))return;
     state=data;
+    document.body.dataset.role=state.role||'';
     document.title=state.title||tr('PosteEmailManager · 邮局管理','PosteEmailManager · Mail administration');
     if(!state.authenticated){tab='overview';return auth();}
     if(!state.site){tab='overview';return managerHome();}
@@ -523,7 +524,7 @@ document.addEventListener('submit',async e=>{
         f.elements.currentPassword.value='';
         await api('manager/password',{currentPassword,newPassword});
         f.reset();await start();
-        notify(tr('密码已修改，所有 PEM 会话已注销。','Password changed. All PEM sessions signed out.'));
+        notify(tr('密码已修改，本账户的所有会话已注销。','Password changed. All sessions for this account signed out.'));
         break;
       }
       case 'monitor': await api(f.id,data); await start(); break;
@@ -574,6 +575,7 @@ document.addEventListener('click',async e=>{
       case 'languageSettings': modal(tr('设置','Settings'),languageForm());break;
       case 'start': await start(); break;
       case 'reload': await show(tab,true);break;
+      case 'users': await userList();break;
       case 'siteAdd': addSite();break;
       case 'siteRemove': removeSite();break;
       case 'probe': {

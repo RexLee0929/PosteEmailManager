@@ -1,0 +1,18 @@
+#consoleUsers .item {flex-wrap:wrap;gap:10px}
+#consoleUsers strong, #userEdit strong {overflow-wrap:anywhere}
+#consoleUsers small {display:block;margin-top:5px}
+#userEdit {display:grid;gap:16px}
+body[data-role="tester"] :is(
+ [data-op="gatewayOff"], [data-op="saveRelay"], [data-do="new"], [data-do="siteAdd"], [data-do="siteRemove"], [data-do="refresh"], [data-do="mailLogin"],
+ [data-do="pinBox"], [data-do="unpinBox"], [data-do="resetPassword"], [data-do="enable"], [data-do="disable"],
+ [data-do="removeMonitor"], [data-do="tls"], [data-do="probeCurrent"], [data-do="emptySieve"], [data-do="addRule"],
+ [data-do="up"], [data-do="down"], [data-do="duplicate"], [data-do="spam"], [data-do="seen"], [data-do="variable"],
+ [data-do="deleteTemplate"], [data-do="bindAll"], [data-do="unbindAll"], [data-do="customize"], [data-do="defaults"],
+ [data-do="allRules"], [data-do="none"], #monitor, .sync-actions>strong, .sync-actions>[class="row"],
+ #opFilters [data-op="add"], .op-card [data-op]:not([data-op="preview"],[data-op="deliveryLookup"]),
+ #appPassword, #boxExtra .danger[data-op], #boxExtra [data-op="appLogin"], [data-op="unpair"], [data-op="repair"],
+ [data-op="switchMySQL"], [data-op="testMySQL"], [data-op="test"], [data-op="clearMail"],
+ .doctor label:has([name="doctorAuth"]), [data-op="reset"], [data-op="goPair"]
+) {display:none!important}
+body[data-role="tester"] form:not(#managerPassword,#register,#languageSettings,#listOptions,#timezoneSettings,#search,.doctor form,.prompt-dialog form,#collectorConfig) [type="submit"] {display:none!important}
+body[data-role="tester"] :is(#template,#account,#quota,#retention,#pageTitle,#preferences,#reauthWindow,[data-module],#proxyRoute,#siteMail,#readerSettings) :is(.choice,input[type=checkbox]) {pointer-events:none}
