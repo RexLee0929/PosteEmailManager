@@ -1,4 +1,26 @@
 import ipaddress
+import json
+
+
+LAN = ('127.0.0.1/32', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7')
+LAN_NETWORKS = tuple(map(ipaddress.ip_network, LAN))
+
+
+def read_policy(path):
+    data = json.loads(path.read_text(encoding='utf-8-sig'))
+    required = {'trusted_proxies', 'allow', 'deny'}
+    if not isinstance(data, dict) or set(data) - {'allow_lan'} != required or type(data.get('allow_lan', False)) is not bool:
+        raise ValueError('access policy')
+    nets = {}
+    for key in required:
+        entries = data[key]
+        if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+            raise ValueError('access policy')
+        nets[key] = tuple(ipaddress.ip_network(entry, strict=True) for entry in entries)
+    nets['allow_lan'] = data.get('allow_lan', False)
+    if nets['allow_lan']:
+        nets['allow'] += LAN_NETWORKS
+    return nets
 
 
 # https://www.cloudflare.com/ips-v4/ and https://www.cloudflare.com/ips-v6/
@@ -17,11 +39,15 @@ def parse(text):
     return getattr(ip, 'ipv4_mapped', None) or ip
 
 
-def resolve(peer, headers, proxies):
+def resolve(peer, headers, proxies, *, allow_lan=False):
     ip = parse(peer)
     if not any(ip in n for n in proxies):
+        if allow_lan and 'X-Forwarded-For' in headers and any(ip in n for n in LAN_NETWORKS):
+            raise ValueError('untrusted LAN proxy')
         return ip
-    chain = headers.get('X-Forwarded-For', '').split(',')
+    if 'X-Forwarded-For' not in headers:
+        return ip
+    chain = headers['X-Forwarded-For'].split(',')
     if len(chain) > 16:
         raise ValueError()
     for item in reversed(chain):

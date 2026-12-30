@@ -28,7 +28,9 @@ if __name__ == '__main__' and len(sys.argv) == 1:
     logging.info('PosteEmailManager %s starting uid=%s', VERSION, getattr(os, 'getuid', lambda: 'Windows')())
 
 import database_transfer
+import system_logs
 
+system_logs.enabled = __name__ != '__main__' or len(sys.argv) == 1
 database_transfer.starting = __name__ == '__main__' and len(sys.argv) == 1
 if __name__ == '__main__' and sys.argv[1:2] == ['database-migrate']:
     database_transfer.offline = True
@@ -80,10 +82,9 @@ if not POLICY.exists():
     with Session() as db:
         if site_list(db) or console_value(db, 'admin'):
             raise RuntimeError('缺少 access.json，请恢复访问策略')
-    with POLICY.open('x') as f:
-        json.dump({'trusted_proxies': ['127.0.0.1', '::1'] if SECURE else [],
-                   'allow': ['127.0.0.1/32', '::1/128', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
-                   'deny': []}, f, indent=2)
+    with os.fdopen(os.open(POLICY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as f:
+        json.dump({'trusted_proxies': ['127.0.0.1/32', '::1/128'] if SECURE else [],
+                   'allow_lan': True, 'allow': [], 'deny': []}, f, indent=2)
 if not POLICY.is_file() or not os.access(POLICY, os.R_OK):
     raise SystemExit(f'PEM 访问策略 {POLICY} 需要是可读的 JSON 文件，请核对挂载及权限。')
 lock = RLock()
@@ -108,20 +109,13 @@ def flag(name):
 
 
 def get_ip():
-    from client_ip import resolve
+    from client_ip import read_policy, resolve
     try:
-        config = json.loads(POLICY.read_text(encoding='utf-8-sig'))
-        if set(config) != {'trusted_proxies', 'allow', 'deny'}:
-            raise ValueError()
-        networks = {}
-        for key, entries in config.items():
-            if not isinstance(entries, list) or not all(isinstance(item, str) for item in entries):
-                raise ValueError()
-            networks[key] = [ipaddress.ip_network(item, strict=True) for item in entries]
+        networks = read_policy(POLICY)
     except (OSError, ValueError, TypeError):
         raise Problem('请在服务器检查 access.json 配置', 503) from None
     try:
-        ip = resolve(request.remote_addr, request.headers, networks['trusted_proxies'])
+        ip = resolve(request.remote_addr, request.headers, networks['trusted_proxies'], allow_lan=networks['allow_lan'])
     except ValueError:
         raise Problem('无法识别客户端 IP', 403) from None
     if any(ip in n for n in networks['deny']) or (networks['allow'] and not any(ip in n for n in networks['allow'])):
@@ -233,7 +227,7 @@ def protect():
                 message = tr('访问 IP 已变化，请重新登录并检查反向代理配置。', 'Client IP changed. Sign in again and check your reverse proxy.') if reason == 'ip_changed' else tr('会话已过期，请重新登录。', 'Session expired. Sign in again.')
                 return jsonify(error=message, sessionError=reason), 401
             console_users.authorize()
-            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session', 'console_users'):
+            if not g.site and request.endpoint not in ('runtime', 'logout', 'manager_password', 'remove', 'bind_site', 'site_probe', 'database', 'storage', 'modules', 'verify_session', 'console_users', *system_logs.ENDPOINTS):
                 raise Problem(tr('请先添加邮局。', 'Add a mail server first.'), 409)
 
 
@@ -261,6 +255,7 @@ def direct_mail_page():
 @app.after_request
 def headers(response):
     ms = int((time.monotonic() - g.get('start', time.monotonic())) * 1000)
+    system_logs.request_finished(response.status_code, ms)
     if response.status_code >= 400 or ms >= 1000 or request.endpoint in ('login', 'setup', 'finish', 'collector_pair', 'mail_ops', 'smtp_list'):
         logging.log(logging.WARNING if response.status_code >= 400 else logging.INFO,
                     '%s %s status=%d time=%dms ip=%s site=%s', request.method, request.endpoint or 'unknown',

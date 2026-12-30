@@ -13,7 +13,7 @@ IMAGE = runpy.run_path(str(ROOT.parent / 'src' / 'release.py'))['IMAGE']
 def main():
     cli = argparse.ArgumentParser(description='Generate PEM Compose files for a shared HTTPS domain')
     cli.add_argument('--domain', required=True)
-    cli.add_argument('--allow', required=True, action='append', metavar='IP_OR_CIDR')
+    cli.add_argument('--allow', action='append', default=[], metavar='IP_OR_CIDR')
     cli.add_argument('--poste-data', default='/home/Poste.io/data')
     cli.add_argument('--same-host', action='store_true')
     cli.add_argument('--logs-only', action='store_true')
@@ -47,7 +47,7 @@ def main():
         files[src.relative_to(base)] = body.replace('/home/Poste.io/data/', data + '/')
     if len(files) != (2 if args.same_host else 3):
         cli.error('Incomplete template directory')
-    policy = dict(trusted_proxies=['172.27.0.1/32'], allow=[str(n) for n in allow], deny=[])
+    policy = dict(trusted_proxies=['172.27.0.1/32'], allow_lan=True, allow=[str(n) for n in allow], deny=[])
     files[manager / 'policy/access.json'] = json.dumps(policy, indent=2) + '\n'
     try:
         args.output.mkdir(mode=0o700, parents=True, exist_ok=False)

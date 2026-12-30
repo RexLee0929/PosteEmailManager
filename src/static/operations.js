@@ -485,6 +485,7 @@ function collectorSetup(){
     ${configBlock(tr('采集器 · docker-compose.yml','Collector · docker-compose.yml'),'mail')}</details>
     <details><summary>${tr('4 · 启动 PEM 管理后台与配置 Caddy','4 · Start PEM Admin and configure Caddy')}</summary>
     <p id="collectorPolicy"></p>
+    ${configBlock('access.json','access')}
     ${configBlock(tr('PEM 管理后台 · 校验并启动','PEM Admin · Validate and start'),'managerUp')}
     ${configBlock('Caddyfile','caddy')}
     ${hint(tr('合并配置并重载 Caddy，在「数据源」确认上报接口运行中。异机直连仅放行采集器来源 IP，HTTPS 回源端口仅限本机。','Merge the configuration, reload Caddy and check the listener under Source. Restrict remote mTLS to the collector IP and HTTP upstreams to loopback.'))}</details>
@@ -962,6 +963,7 @@ ${reportRoute}
 }`:''}`;
   return {
     destination,host,origin,caddy,
+    access:JSON.stringify({trusted_proxies:[`${gateway}/32`],allow_lan:true,allow:[],deny:[]},null,2),
     issue:`install -d -m 0700 -o 10001 -g 10001 '${dataDir}' '${tlsDir}' &&
 ${flags} --rm --network none -v ${source(tlsDir)}:/out:rw ${image} python collector_certs.py ${host} ${site}`,
     permissions:`chown 10001:10001 '${dir}' ${keys} &&
@@ -1101,7 +1103,7 @@ function bindCollector(){
     generator.querySelector('[data-config=manager]').parentElement.querySelector('strong').textContent=same?tr('两方共用 · docker-compose.yml','Both services · docker-compose.yml'):tr('PEM 管理后台 · docker-compose.yml','PEM Admin · docker-compose.yml');
     const files=https?'client.pem、client.key':'ca.pem、client.pem、client.key';
     generator.querySelector('#collectorTransfer').textContent=(same&&issued===certDir.value?tr(`直接挂载 ${issued}。`,`Mount ${issued} directly. `):tr(`将 ${issued} 下的 ${files} 安全复制到采集器的 ${certDir.value}。`,`Securely copy ${files.replaceAll('、',', ')} from ${issued} to ${certDir.value} on the collector. `))+tr('仅在管理后台主机保留 server，离线保管 ca.key。','Keep server on the admin host and ca.key offline.');
-    generator.querySelector('#collectorPolicy').textContent=tr(`在 ${policyDir.value}/access.json 的 trusted_proxies 中仅填写实际反代来源（如 ${gateway.value}/32）。使用下方 Caddy 配置时，PEM 会校验 Cloudflare 节点后读取访客 IP。`,`In ${policyDir.value}/access.json, limit trusted_proxies to the actual proxy source (e.g. ${gateway.value}/32). With the Caddy configuration below, PEM verifies the Cloudflare edge before reading the visitor IP.`);
+    generator.querySelector('#collectorPolicy').textContent=tr(`首次部署时可将下方访问策略保存为 ${policyDir.value}/access.json，自动放行内网，公网访客按 allow 放行。已有策略请保留。可信代理必须是实际反代来源（如 ${gateway.value}/32）。`,`For a new deployment, save the policy below as ${policyDir.value}/access.json. LAN clients are allowed by default; list public visitors in allow. Keep any existing policy. The trusted proxy must be the actual proxy source (e.g. ${gateway.value}/32).`);
     generator.querySelector('#collectorNative').textContent=(https?tr('按第 4 步配置 Caddy。','Configure Caddy as in step 4. '):tr('将 server 下的 ca.pem、server.pem、server.key 放到下方路径，私钥仅 posteemailmanager 可读（0600）。','Place ca.pem, server.pem and server.key from server at the paths below. Restrict the key to posteemailmanager (0600). '))+tr('合并配置后执行 systemctl restart posteemailmanager。','Merge settings and run systemctl restart posteemailmanager.');
     const webRoute=`${webHost.value}:${webPublic.value} → 127.0.0.1:${webPort.value}`;
     const reportRoute=https?`${host.value}:${external.value}/pem-collector/v1/* → 127.0.0.1:${published.value}`:internal?tr(`${host.value}:${port.value}（内部网桥 ${collectorNetwork.value}；docker run 按下方命令挂接 PEM，原生部署将别名解析到 127.0.0.1）`,`${host.value}:${port.value} (internal bridge ${collectorNetwork.value}; attach PEM using the docker run steps below, or resolve the alias to 127.0.0.1 for native installs)`):`${host.value}:${external.value} → ${bind.value}:${published.value}`;
