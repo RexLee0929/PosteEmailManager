@@ -30,19 +30,19 @@
 .modules .module-options{display:grid;gap:.65rem;margin-top:.25rem}
 .modules .module-options button{white-space:normal}
 #reauthWindow{border-block:1px solid var(--line);padding-block:.9rem;margin-bottom:.9rem}
-#dialog:has(#siteAdd){padding:0;width:min(39rem,94vw)}
-#dialog:has(#siteAdd)>.between:first-child{padding:1rem 1.5rem;border-bottom:1px solid var(--line)}
+#dialog:has(#siteAdd){--dialog-padding:0;width:min(39rem,94vw)}
+#dialog:has(#siteAdd)>.dialog-scroll>.between:first-child{padding:1rem 1.5rem}
 #siteAdd{margin:0;padding:1.2rem 1.5rem 1.5rem;overflow-wrap:anywhere}
 #siteAdd>*{min-width:0}#siteAdd h3{margin:.3rem 0 0}
 #siteAdd .fields{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:end}
-#dialog:has(#siteAdd)>.feedback:not(:empty){padding:.8rem 1.5rem calc(.8rem + env(safe-area-inset-bottom));margin:0;border-top:1px solid var(--line)}
+#dialog:has(#siteAdd)>.dialog-scroll>.feedback:not(:empty){padding:.8rem 1.5rem calc(.8rem + env(safe-area-inset-bottom));margin:0;border-top:1px solid var(--line)}
 .probe-area>button{width:100%}.probe .error,#currentProbe .error{display:block;overflow-wrap:anywhere;line-height:1.55}
-@media(max-width:50rem){#dialog:has(#siteAdd){width:min(100%,38rem)}#dialog:has(#siteAdd)>.between:first-child{padding:.7rem 1rem}#siteAdd{padding:1rem 1rem calc(1.25rem + env(safe-area-inset-bottom))}}
+@media(max-width:50rem){#dialog:has(#siteAdd){width:min(100%,38rem)}#dialog:has(#siteAdd)>.dialog-scroll>.between:first-child{padding:.7rem 1rem}#siteAdd{padding:1rem 1rem calc(1.25rem + env(safe-area-inset-bottom))}}
 @media(max-width:24rem){#siteAdd .fields{grid-template-columns:minmax(0,1fr)}}
-#dialog:has(>.settings-body){padding:0;width:min(44rem,94vw)}
-#dialog:has(>.settings-body)>.between:first-child{padding:1rem 1.35rem;border-bottom:1px solid var(--line)}
-#dialog:has(>.settings-body)>.feedback:not(:empty){margin:0;border-top:1px solid var(--line);padding:.7rem 1.35rem calc(.7rem + env(safe-area-inset-bottom))}
-#dialog>.feedback.success{color:var(--green)}
+#dialog:has(>.dialog-scroll>.settings-body){--dialog-padding:0;width:min(44rem,94vw)}
+#dialog:has(>.dialog-scroll>.settings-body)>.dialog-scroll>.between:first-child{padding:1rem 1.35rem}
+#dialog:has(>.dialog-scroll>.settings-body)>.dialog-scroll>.feedback:not(:empty){margin:0;border-top:1px solid var(--line);padding:.7rem 1.35rem calc(.7rem + env(safe-area-inset-bottom))}
+#dialog>.dialog-scroll>.feedback.success{color:var(--green)}
 .settings-tabs{margin:.9rem 1.35rem 0;gap:.25rem}
 #dialog .settings-tabs button{flex:1 1 auto;white-space:normal;min-width:0;overflow-wrap:anywhere}
 .settings-body{padding:1rem 1.35rem calc(1.3rem + env(safe-area-inset-bottom));overflow-wrap:anywhere}
@@ -67,8 +67,8 @@
 #readerStatus code{user-select:all;display:block;margin-bottom:.6rem}
 #siteMail>h3:first-child{display:none}
 @media(max-width:50rem){
-  #dialog:has(>.settings-body){width:min(100%,40rem)}
-  #dialog:has(>.settings-body)>.between:first-child{padding:.7rem 1rem}
+  #dialog:has(>.dialog-scroll>.settings-body){width:min(100%,40rem)}
+  #dialog:has(>.dialog-scroll>.settings-body)>.dialog-scroll>.between:first-child{padding:.7rem 1rem}
   .settings-tabs{margin:.65rem 1rem 0}
   .settings-body{padding:.9rem 1rem calc(1.1rem + env(safe-area-inset-bottom))}
   .settings-body button,#dialog .settings-tabs button{min-height:2.75rem}

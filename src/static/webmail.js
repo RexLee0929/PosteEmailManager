@@ -175,6 +175,8 @@
     return new Promise(resolve=>{
       dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true});
       dialog.showModal();
+      dialog.querySelector('.dialog-scroll').scrollTop=0;
+      dialog.querySelector('[autofocus]').scrollIntoView({block:'nearest'});
     });
   }
   async function ask(message){return (await choose(message))==='ok';}

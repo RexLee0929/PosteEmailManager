@@ -6,7 +6,7 @@ function promptDialog(title,message,controls,setup){
   box.className='prompt-dialog';
   box.setAttribute('aria-labelledby','promptTitle');
   box.setAttribute('aria-describedby','promptText');
-  box.innerHTML=`<h2 id="promptTitle">${esc(title)}</h2><p id="promptText"></p>${controls}`;
+  box.innerHTML=`<div class="dialog-scroll" tabindex="0"><h2 id="promptTitle">${esc(title)}</h2><p id="promptText"></p>${controls}</div>`;
   box.querySelector('p').textContent=message;
   document.body.append(box);
   return new Promise(resolve=>{

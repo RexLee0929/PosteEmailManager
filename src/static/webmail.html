@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="referrer" content="no-referrer">
   <title>WebMail · PosteEmailManager</title>
   <link rel="icon" href="/static/favicon.ico">
   <link rel="stylesheet" href="/static/webmail.css">
+  <link rel="stylesheet" href="/static/dialog.css">
   <link rel="stylesheet" href="/static/mail_reader.css">
   <link rel="stylesheet" href="/static/mail_settings.css">
   <link rel="stylesheet" href="/static/mail_choices.css">
@@ -62,7 +63,7 @@
     <section id="mailSettings" hidden></section>
   </main>
   <div id="wmContext" role="menu" hidden></div>
-  <dialog id="wmDialog" aria-labelledby="wmPrompt"><form method="dialog" data-1p-ignore><h2 id="wmPrompt"></h2><div id="wmChoices"></div><div class="wm-buttons"><button value="" autofocus data-zh="取消">Cancel</button><button id="wmConfirm" value="ok" class="primary" data-zh="确定">Confirm</button></div></form></dialog>
+  <dialog id="wmDialog" aria-labelledby="wmPrompt"><form class="dialog-scroll" tabindex="0" method="dialog" data-1p-ignore><h2 id="wmPrompt"></h2><div id="wmChoices"></div><div class="wm-buttons"><button value="" autofocus data-zh="取消">Cancel</button><button id="wmConfirm" value="ok" class="primary" data-zh="确定">Confirm</button></div></form></dialog>
   <div id="wmToast" role="status" hidden></div>
 </body>
 </html>

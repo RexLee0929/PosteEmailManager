@@ -41,7 +41,7 @@ function bindJump(root,go){
 }
 function logWindow(title,contents){
   const panel=document.createElement('dialog');panel.className='log-window';
-  panel.innerHTML=`<div class="between"><h2>${esc(title)}</h2><button type="button">${tr('关闭','Close')}</button></div><div class="log-content">${contents}</div>`;
+  panel.innerHTML=`<div class="dialog-scroll" tabindex="0"><div class="between"><h2>${esc(title)}</h2><button type="button" autofocus>${tr('关闭','Close')}</button></div><div class="log-content">${contents}</div></div>`;
   document.body.append(panel);panel.onclose=()=>panel.remove();panel.querySelector('button').onclick=()=>panel.close();panel.showModal();return panel;
 }
 async function detailWindow(row,summary){
@@ -205,7 +205,7 @@ async function activityList(element,kind,email='',force=false) {
       const rows=data.rows.map((row,i)=>`<div class="log-entry">${render(row)}${kind==='delivery'?`<button type="button" data-log="${i}">${tr('详情','Details')}</button>`:''}</div>`).join('');
       const emptyLabel=data.partial?tr('已采集的日志中未找到匹配活动。','No matching activity in collected logs.'):tr('暂无匹配记录','No matching records');
       results.hidden=false;
-      const scroller=results.closest('dialog')||document.scrollingElement, scrollTop=scroller.scrollTop;
+      const scroller=results.closest('.dialog-scroll')||document.scrollingElement, scrollTop=scroller.scrollTop;
       results.innerHTML=(history&&!data.detail?'':activityNote(data,kind))+`<div class="log-scroll">${rows||(!data.detail?hint(emptyLabel):'')}</div>`;
       const list=results.querySelector('.log-scroll');
       insertPager(list,paging);

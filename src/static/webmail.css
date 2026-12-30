@@ -15,12 +15,11 @@ button:hover{color:var(--green);background:var(--paper)}button:disabled{opacity:
 .primary{color:white;background:var(--green);border-color:transparent}.primary:hover{background:#056452;color:white}
 :focus-visible{outline:2px solid var(--green);outline-offset:1px}
 input[type=checkbox],input[type=radio]{width:1rem;height:1rem;accent-color:var(--green);margin:0;cursor:pointer;flex:none}
-dialog{max-width:calc(100% - 1.5rem);max-height:92dvh;padding:1.5rem;border:1px solid var(--line);border-radius:1.15rem;box-shadow:0 1.4rem 5rem #10373330;color:var(--ink)}
+dialog{height:min(12rem,92dvh);max-width:calc(100% - 1.5rem);max-height:92dvh;border:1px solid var(--line);border-radius:1.15rem;box-shadow:0 1.4rem 5rem #10373330;color:var(--ink);--dialog-padding:1.15rem 1rem}
 dialog::backdrop{background:#102d2a66}
-body:has(dialog[open]){overflow:hidden;overscroll-behavior:none}
-dialog{height:min(12rem,92dvh);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;overflow-anchor:none}
+dialog>.dialog-scroll{scrollbar-gutter:stable both-edges;overflow-anchor:none}
 dialog:has(#wmImportTitle){height:min(31rem,92dvh)}
-dialog:has(#wmImportTitle) .wm-buttons{position:sticky;bottom:0;background:white;padding-block:.4rem}
+@media(min-height:24.01rem){dialog:has(#wmImportTitle) .wm-buttons{position:sticky;bottom:0;background:white;padding-block:.4rem}}
 dialog.mr-choice{height:min(14rem,92dvh)}
 #wmDialog{width:24rem;overflow-wrap:anywhere}
 #wmDialog:has(#wmChoices:not(:empty)){height:min(21rem,92dvh)}
@@ -28,7 +27,7 @@ dialog.mr-choice{height:min(14rem,92dvh)}
 #wmRefresh.wm-updated:after{content:'';position:absolute;right:0;top:.2rem;width:.55rem;height:.55rem;border-radius:50%;background:var(--green)}
 #wmChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.45rem;margin-top:1rem}
 #wmChoices button{justify-content:center}#wmChoices [value=delete],#wmDelete,#wmError{color:var(--red)}
-.wm-buttons{display:flex;justify-content:flex-end;gap:.6rem;margin-top:1rem}
+.wm-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.6rem;margin-top:1rem}
 #wmToast{position:fixed;inset:auto 50% max(1.5rem,env(safe-area-inset-bottom)) auto;transform:translateX(50%);width:max-content;max-width:min(92vw,36rem);overflow-wrap:anywhere;background:var(--deep);color:white;border-radius:.8rem;padding:.75rem 1.25rem;box-shadow:0 6px 24px #10373320;pointer-events:none;z-index:100}
 #wmLogin{display:grid;place-items:center;padding:1rem;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 20% 5%,#d8eee6,transparent 54%),var(--paper)}
 #wmCredentials{display:grid;gap:1.15rem;width:min(100%,25rem);padding:clamp(1.4rem,5vw,2.4rem);background:white;border:1px solid var(--line);border-radius:1.4rem;box-shadow:0 1rem 4rem #1037330d}

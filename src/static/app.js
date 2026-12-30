@@ -415,7 +415,7 @@ const verdict = x => stamp(({ok:tr('正常','Healthy'),warning:tr('警告','Warn
 const syntax = hint(tr('支持 {{email}}、{{user}}、{{domain}}。Poste.io 可能在投递时才检查脚本语法。','Use {{email}}, {{user}} and {{domain}}. Poste.io may check the syntax only at delivery.'));
 function modal(title,content){
   dialog.classList.toggle('box-dialog',title===tr('邮箱详情','Mailbox details'));
-  dialog.innerHTML=`<div class="dialog-scroll" tabindex="0"><div class="between"><h2>${esc(title)}</h2><button type="button" data-do="close" aria-label="${tr('关闭','Close')}">${icon('close')}</button></div>${content}<div class="feedback" role="alert"></div></div>`;
+  dialog.innerHTML=`<div class="dialog-scroll" tabindex="0"><div class="between"><h2>${esc(title)}</h2><button type="button" autofocus data-do="close" aria-label="${tr('关闭','Close')}">${icon('close')}</button></div>${content}<div class="feedback" role="alert"></div></div>`;
   if(!dialog.open) dialog.showModal();
 }
 async function create(){

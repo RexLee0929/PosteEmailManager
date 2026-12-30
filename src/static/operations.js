@@ -151,7 +151,7 @@ function settingsDialog(title,content,tabs={}){
       closeChoices();
       buttons.forEach(b=>b.setAttribute('aria-pressed',b===btn));
       root.querySelectorAll('[data-pane]').forEach(el=>el.hidden=el.dataset.pane!==btn.dataset.op);
-      dialog.scrollTop=0;
+      root.closest('.dialog-scroll').scrollTop=0;
       settingsMessage(root,'');
     });
     buttons[0].onclick();
@@ -1275,8 +1275,8 @@ function secretResult(password){
 }
 function attachBoxTabs(email,b,q){
   const area=$('#boxExtra');
-  document.querySelectorAll('dialog .segments button').forEach(btn=>btn.addEventListener('click',()=>{
-    dialog.scrollTop=0;
+  dialog.querySelectorAll('.segments button').forEach(btn=>btn.addEventListener('click',()=>{
+    area.closest('.dialog-scroll').scrollTop=0;
   }));
   document.querySelectorAll('[data-box-tab]').forEach(tab=>tab.onclick=async()=>{
     document.querySelectorAll('dialog .segments button').forEach(x=>x.setAttribute('aria-pressed',x===tab));

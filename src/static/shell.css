@@ -9,10 +9,10 @@
 .webmail{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;color:var(--green);min-height:2.75rem;padding:.5rem .75rem;text-decoration:none;font-size:.92rem;font-weight:600}
 .webmail:hover,.webmail:focus-visible{text-decoration:underline}.webmail svg{width:1rem;height:1rem}
 .login .webmail{width:100%;margin-top:.8rem}
-.prompt-dialog{width:min(29rem,94vw);height:min(17rem,90dvh);padding-top:1.4rem;overflow-wrap:anywhere}
+.prompt-dialog{width:min(29rem,94vw);height:min(17rem,90dvh);--dialog-padding:1.05rem 1.2rem 1.35rem}
 .prompt-dialog:has(form,[data-key-login]){height:min(32rem,90dvh)}
-.prompt-dialog[open]:has(>.row){display:flex;flex-direction:column}
-.prompt-dialog>.row{margin-top:auto;flex:none}
+.prompt-dialog .dialog-scroll:has(>.row){display:flex;flex-direction:column}
+.prompt-dialog .dialog-scroll>.row{margin-top:auto;flex:none}
 #promptText{flex:none;white-space:pre-wrap;margin:1rem 0}
 .prompt-dialog .row{justify-content:flex-end}.prompt-dialog button{white-space:normal}
 .pref-grid .item{flex-wrap:wrap;overflow-wrap:anywhere}.pref-grid .item .row{flex:1 1 auto}
@@ -33,12 +33,12 @@ dialog:has(.box-scroll) .segments button{white-space:normal;min-width:0;line-hei
   header{align-items:flex-start;gap:.4rem}header>.row{gap:.25rem}header h1{font-size:1.4rem;overflow-wrap:anywhere}
   header [data-do=new],header .webmail{padding-inline:.56rem;font-size:.83rem}
   header:has(.webmail:not([hidden]))>.row{flex-basis:100%;justify-content:space-between}
-  .prompt-dialog{width:100%}
+  .prompt-dialog{width:100%;--dialog-padding:1.05rem .6rem calc(.95rem + env(safe-area-inset-bottom))}
   .credits{gap:.2rem 1rem;margin-top:1.2rem;padding-top:.7rem}.credits a{min-height:2.1rem}
-  #dialog.box-dialog{width:min(100%,42rem);height:93dvh;padding-inline:.85rem}
+  #dialog.box-dialog{width:min(100%,42rem);height:93dvh;--dialog-padding:0 .35rem calc(.95rem + env(safe-area-inset-bottom))}
   dialog:has(.box-scroll) .identity{gap:.25rem;padding:.55rem 0;font-size:.9rem;overflow-wrap:anywhere}
   dialog:has(.box-scroll) .identity button{font-size:.82rem;padding:.2rem}
   dialog:has(.box-scroll) .segments button{font-size:.8rem;padding:.3rem;min-height:2.5rem}
   #appPassword .row{display:grid;gap:0}
 }
-@media(max-height:34rem){#dialog.box-dialog{height:96dvh;max-height:96dvh;padding-block:.35rem}dialog:has(.box-scroll)>.identity{padding:0}#dialog.box-dialog>.between:first-child{padding:.25rem 0;border:0}dialog:has(.box-scroll) .segments{flex-wrap:nowrap}dialog:has(.box-scroll) .segments button{flex:1;min-height:2rem;padding:.25rem;font-size:.75rem}}
+@media(max-height:34rem){#dialog.box-dialog{height:96dvh;max-height:96dvh}#dialog.box-dialog>.dialog-scroll{padding-block:0 env(safe-area-inset-bottom)}#dialog.box-dialog .identity{padding:0}#dialog.box-dialog>.dialog-scroll>.between:first-child{padding:.25rem 0;border:0}dialog:has(.box-scroll) .segments{flex-wrap:nowrap}dialog:has(.box-scroll) .segments button{flex:1;min-height:2rem;padding:.25rem;font-size:.75rem}}

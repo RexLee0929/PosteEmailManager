@@ -44,13 +44,13 @@
     const size=(files.reduce((sum,file)=>sum+file.size,0)/MiB).toFixed(2);
     dialog.setAttribute('aria-labelledby','wmImportTitle');
     dialog.style.cssText='width:32rem;overflow-wrap:anywhere';
-    dialog.innerHTML=`<h2 id="wmImportTitle">${tr('导入邮件','Import messages')}</h2>
+    dialog.innerHTML=`<div class="dialog-scroll" tabindex="0"><h2 id="wmImportTitle">${tr('导入邮件','Import messages')}</h2>
       <p style="margin:.75rem 0">${WM.esc(tr(`将 ${files.length} 个文件（${size} MiB）合并导入「${target}」`,`Merge ${files.length} file(s) (${size} MiB) into ${target}`))}</p>
       <small>${tr('支持 EML、Mbox 和 ZIP（含 Maildir 的 cur/new）。每批最多 100 个 EML 或 1 个 Mbox / ZIP，20 MiB、200 封；每个 IP 每分钟 30 批。ZIP 最多 1000 项，解压后 64 MiB，单项压缩比 ≤ 100:1。',
         'EML, Mbox and ZIP (including Maildir cur/new). Each batch: up to 100 EML files or 1 Mbox / ZIP, 20 MiB and 200 messages. 30 batches/min per IP. ZIP: 1,000 entries, 64 MiB expanded, up to 100:1 per entry.')}</small>
       <section style="margin-top:1rem" aria-live="polite"><p></p><progress style="width:100%;accent-color:var(--green)" max="${groups.length}" value="0" aria-label="${tr('批次进度','Batch progress')}"></progress><strong></strong></section>
       <ul hidden style="max-height:25vh;overflow:auto;color:var(--red);padding-left:1.4rem"></ul>
-      <div class="wm-buttons"><button>${tr('取消','Cancel')}</button><button class="primary" autofocus>${tr('确认导入','Import')}</button></div>`;
+      <div class="wm-buttons"><button>${tr('取消','Cancel')}</button><button class="primary" autofocus>${tr('确认导入','Import')}</button></div></div>`;
     const [cancel,confirm]=dialog.querySelectorAll('button');
     const section=dialog.querySelector('section'), status=section.querySelector('p'), progress=section.querySelector('progress');
     const summary=section.querySelector('strong'), errors=dialog.querySelector('ul');

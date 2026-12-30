@@ -433,7 +433,7 @@
       if (!cmd) return;
       if (cmd!=='createLink') return command(cmd);
       const popup=document.createElement('dialog');
-      popup.innerHTML=`<form method="dialog"><label>${tr('链接地址','Link URL')}<input required type="url" placeholder="https://"></label><div class="wm-buttons"><button value="cancel" formnovalidate>${tr('取消','Cancel')}</button><button class="primary" value="ok">${tr('插入','Insert')}</button></div></form>`;
+      popup.innerHTML=`<form class="dialog-scroll" tabindex="0" method="dialog"><label>${tr('链接地址','Link URL')}<input required autofocus type="url" placeholder="https://"></label><div class="wm-buttons"><button value="cancel" formnovalidate>${tr('取消','Cancel')}</button><button class="primary" value="ok">${tr('插入','Insert')}</button></div></form>`;
       const url=popup.querySelector('input');
       url.oninput=()=>url.setCustomValidity(safeLink(url.value)?'':tr('仅支持 HTTP、HTTPS 或 mailto 链接','Use HTTP, HTTPS or mailto'));
       popup.onclose=()=>{
@@ -637,7 +637,7 @@
       asking=true;
       const prompt=document.createElement('dialog');
       prompt.className='mr-choice';
-      prompt.innerHTML=`<form method="dialog"><strong>${tr('保存对这封邮件的修改？','Save changes to this message?')}</strong><div class="wm-buttons">
+      prompt.innerHTML=`<form class="dialog-scroll" tabindex="0" method="dialog"><strong>${tr('保存对这封邮件的修改？','Save changes to this message?')}</strong><div class="wm-buttons">
         <button value="continue" autofocus>${tr('继续编辑','Keep editing')}</button><button value="discard">${tr('丢弃','Discard')}</button><button class="primary" value="draft" ${expired?'disabled':''}>${tr('保存草稿','Save draft')}</button></div></form>`;
       document.body.append(prompt);
       await new Promise(resolve=>{ prompt.onclose=resolve; prompt.showModal(); });

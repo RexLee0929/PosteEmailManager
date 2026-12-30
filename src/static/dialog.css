@@ -1,0 +1,5 @@
+html:has(body>dialog[open]){overflow:hidden;overscroll-behavior:none}
+dialog:has(>.dialog-scroll){padding:0;overflow:clip}
+dialog[open]:has(>.dialog-scroll){display:flex;flex-direction:column}
+.dialog-scroll{flex:1 1 auto;min-height:0;min-width:0;margin:.35rem .5rem;padding:var(--dialog-padding,1rem);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;scrollbar-gutter:stable}
+.dialog-scroll:focus-visible{outline-offset:-2px}
