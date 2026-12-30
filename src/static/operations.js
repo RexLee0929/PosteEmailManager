@@ -275,44 +275,42 @@ function bindGenerator(form,generate){
     };
   });
 }
-const configHost=(value)=>opField(tr('主机名或 IPv4 地址','Hostname or IPv4'), 'host',value,'required maxlength="253" pattern="[a-zA-Z0-9.\\-]+" spellcheck="false"');
-const configPort=value=>opField(tr('端口','Port'),'port',value,'required min="1" max="65535"','number');
 function storageSetup(backend){
   const mysql=backend==='mysql';
-  return `<section data-pane="${backend}"><h3>${mysql?'MySQL':'Redis'} · ${tr('服务器配置示例','Server configuration example')}</h3>
-    ${hint(tr('仅在浏览器生成。将示例合并进 app.py 旁的 settings.toml（或 PEM_CONFIG 指定的文件），在服务器替换 URL 编码后的密码，并限制文件读取权限。环境变量优先。','Generated locally. Merge into settings.toml beside app.py or the file set by PEM_CONFIG. Substitute a URL-encoded password on the server and restrict file access. Environment variables take priority.'))}
-    <form autocomplete="off"><div class="fields">${configHost(backend+'.example.com')}${configPort(mysql?3306:6379)}
-    ${opField(tr('账户','User'),'account',mysql?'pem':'default','required maxlength="128" pattern="[a-zA-Z0-9_.@\\-]+"')}
-    ${mysql?opField(tr('目标空库名','Empty target database'),'db','pem','required maxlength="64" pattern="[a-zA-Z0-9_\\-]+"'):opField(tr('数据库编号','Database number'),'db',0,'required min="0" max="2147483647"','number')}</div>
-    ${mysql?'':choose(tr('连接协议','Protocol'),'scheme',[['rediss','rediss · TLS'],['redis',tr('redis · 仅限可信内网','redis · trusted networks only')]],'rediss')}
-    ${configBlock('settings.toml','file')}${configBlock(tr('环境变量（可替代文件）','Environment (alternative to file)'),'env')}</form>
-    ${mysql?`<h3>${tr('准备 MySQL 目标库','Prepare the MySQL target')}</h3>
-      ${hint(tr('1. 参照 deploy/settings.example.toml，仅设 PEM_MYSQL_URL，保留原 SQLite 和 PEM_DATA。MYSQL_DATABASE 如已设置会覆盖 URL 库名。准备独占的 utf8mb4 空库并授予账户建表、索引和读写权限。','1. Follow deploy/settings.example.toml. Set only PEM_MYSQL_URL, keeping the original SQLite database and PEM_DATA. MYSQL_DATABASE overrides the URL database. Prepare an exclusive, empty utf8mb4 database and grant schema, index and read/write privileges.'))}
-      ${hint(tr('重启或重建容器加载配置，再到运行设置测试并安排切换。','Restart or recreate the container to load the configuration, then test and schedule the switch in Settings.'))}
-      <details><summary>${tr('备选：手动离线迁移（勿与网页排程同时使用）','Alternative: manual offline migration (without web scheduling)')}</summary>
-      ${hint(tr('2. 停止所有实例和写入，备份 SQLite 和整个 PEM_DATA（含 master.key）。在程序目录以服务账号、相同环境执行检查。','2. Stop all instances and writes. Back up SQLite and all PEM_DATA including master.key. Run the check in the app directory as the service user with the same environment.'))}
-      <pre>systemctl stop posteemailmanager\ncd /opt/PosteEmailManager\n${serviceCommand} database-migrate --check</pre>
-      ${hint(tr('3. 检查通过后执行迁移。失败需核查原因，使用新空库重试。','3. After a successful check, migrate. On failure investigate and retry with a new empty database.'))}
-      <pre>${serviceCommand} database-migrate</pre>
-      ${hint(tr('4. 迁移验证成功后再设 PEM_DATABASE_TYPE = "mysql"，沿用原 PEM_DATA 与 master.key，启动并重新登录，运行数据库检查。','4. Only after verified migration set PEM_DATABASE_TYPE = "mysql". Retain PEM_DATA and master.key. Start, sign in again and run the database check.'))}<pre>systemctl start posteemailmanager</pre></details>`:
-      hint(tr('为 PEM 分配独立 Redis 实例或库，确认 TLS 证书及网络可达。重启管理后台，测试预置连接，再在设置中调整限流与缓存。若需服务器锁定开关，可设 PEM_REDIS_ENABLED = true 或 false。','Use a dedicated Redis instance or database. Verify TLS and connectivity. Restart PEM, test the preset connection, then adjust rate limiting and caching. Set PEM_REDIS_ENABLED to true or false to lock the switch on the server.'))}
-    <div class="row">${opButton(tr('测试服务器预置连接','Test server connection'),'test')}
-    <small role="status"></small></div></section>`;
+  return `<section data-pane="${backend}"><h3>${mysql?'MySQL':'Redis'} · ${tr('连接设置','Connection settings')}</h3>
+    ${mysql?hint(tr('准备管理后台独占的 utf8mb4 空库，并授予账户建表、索引及读写权限。保存并验证连接后，在运行设置安排重启迁移。','Prepare an exclusive, empty utf8mb4 database and grant schema, index and read/write permissions. Save and verify the connection, then schedule the migration under Settings.')):
+      hint(tr('为管理后台准备专用的 Redis 实例或数据库。保存后可在运行设置中启用共享限流和读缓存。','Use a dedicated Redis instance or database. After saving, enable shared rate limiting and read caching under Settings.'))}
+    <p data-connection-status class="hint"></p>
+    <form autocomplete="off" method="post" hidden><fieldset><div class="fields">
+    ${opField(tr('主机名或 IP 地址','Hostname or IP address'),'host','','required maxlength="253" spellcheck="false" autocapitalize="off"')}
+    ${opField(tr('端口','Port'),'port',mysql?3306:6379,'required min="1" max="65535"','number')}
+    ${opField(mysql?tr('账户','User'):tr('ACL 用户名（可空）','ACL username (optional)'),'account','','maxlength="128" '+(mysql?'required':''))}
+    ${input(mysql?tr('密码','Password'):tr('密码（无认证时留空）','Password (blank for no authentication)'),'password','password','','autocomplete="new-password" maxlength="512" '+(mysql?'required':''))}
+    ${mysql?opField(tr('目标空库名','Empty target database'),'db','','required maxlength="64"'):opField(tr('数据库编号','Database number'),'db',0,'required min="0" max="2147483647"','number')}
+    </div>${choose(tr('加密方式','Transport security'),'tls',[['tls',tr('TLS · 验证证书和主机名','TLS · verify certificate and hostname')],['lan',tr('明文 · 仅限可信内网','Plaintext · trusted networks only')]],'tls')}
+    ${hint(tr('TLS 使用服务器系统信任的证书。每次保存需重新填写密码；连接通过验证后会加密保存。','TLS uses the PEM server’s trusted certificates. Re-enter the password each time you save. The connection is encrypted at rest after verification.'))}
+    <label class="check"><input type="checkbox" name="confirm" required>${tr('我已核对连接目标与加密方式','I verified the destination and transport security')}</label>
+    ${submit(tr('保存连接','Save connection'))}</fieldset></form>
+    <div class="row">${opButton(tr('测试已保存连接','Test saved connection'),'test')}<small role="status"></small></div>
+    ${mysql?`<details><summary>${tr('备选：手动离线迁移','Alternative: manual offline migration')}</summary>
+      ${hint(tr('沿用原 SQLite 和 PEM_DATA，在服务器设置 PEM_MYSQL_URL；停止所有实例与写入，备份原数据，在程序目录以服务账号执行。','Keep the original SQLite and PEM_DATA and set PEM_MYSQL_URL on the server. Stop all instances and writers, take a backup, and run these commands in the app directory as the service user.'))}
+      <pre>${serviceCommand} database-migrate --check\n${serviceCommand} database-migrate</pre>
+      ${hint(tr('迁移验证成功后，设置 PEM_DATABASE_TYPE = "mysql"，沿用 PEM_DATA 和 master.key，启动后重新登录。','After migration succeeds, set PEM_DATABASE_TYPE = "mysql", keep PEM_DATA and master.key, restart, and sign in again.'))}</details>`:''}</section>`;
 }
 function mysqlSwitch({database,mysqlPending,mysqlConfigured,databaseManaged}){
   if(database==='mysql')return hint(tr('已启用 MySQL。原 SQLite 仅保留迁移前数据。','MySQL is active. The original SQLite only contains pre-migration data.'));
   const status=mysqlPending?tr('已安排 · 等待重启','Scheduled · Restart required'):mysqlConfigured?tr('已预置目标','Target configured'):tr('未配置','Not configured');
   return `<div class="item"><strong>SQLite → MySQL</strong>${stamp(status,mysqlPending?'ok':'neutral')}</div>
     ${databaseManaged?hint(tr('PEM_DATABASE_TYPE 已锁定 SQLite。先移除该设置，保持 PEM_DATABASE 指向 SQLite，再重启。','PEM_DATABASE_TYPE pins SQLite. Unset it, keep PEM_DATABASE on SQLite, then restart.')):''}
-    ${!mysqlConfigured?hint(tr('在服务器设置 PEM_MYSQL_URL 指向独占空库，保持原 SQLite 配置。重启服务或重新创建容器后测试。','Set PEM_MYSQL_URL to a dedicated empty database, keeping SQLite. Restart or recreate the container before testing.')):''}
+    ${!mysqlConfigured?hint(tr('先在 MySQL 页保存独占空库的连接参数，或由服务器通过 PEM_MYSQL_URL 提供。','First save a dedicated empty database connection in the MySQL tab, or set PEM_MYSQL_URL on the server.')):''}
     <div class="row">${opButton(mysqlPending?tr('取消切换','Cancel switch'):tr('切换到 MySQL','Switch to MySQL'),'switchMySQL','primary')}
-    ${opButton(tr('测试目标空库','Test empty target'),'testMySQL')}${opButton(tr('服务器配置','Server setup'),'mysqlSetup')}</div>
+    ${opButton(tr('测试目标空库','Test empty target'),'testMySQL')}${opButton(tr('连接设置','Connection settings'),'mysqlSetup')}</div>
     <small role="status" id="mysqlResult"></small>
     ${hint(tr('先备份 SQLite 和整个 PEM_DATA（含 master.key）。确认后仍使用 SQLite，下一次启动 app.py 时独占迁移并校验，成功后自动启用 MySQL。重新登录并检查数据库。','Back up SQLite and all PEM_DATA including master.key. SQLite stays active until the next app.py start migrates and verifies the data under lock. Sign in again and check the database.'))}
     <details ${mysqlPending?'open':''}><summary>${tr('服务器重启与恢复','Server restart and recovery')}</summary>
       ${hint(tr('仅保留一个实例。按部署方式执行一条命令，沿用原数据卷和环境。','Keep one instance. Run one command for your deployment with the original volume and environment.'))}
       <pre>docker compose up -d --force-recreate manager</pre><pre>systemctl restart posteemailmanager</pre>
-      ${hint(tr('若启动失败，先停服并检查日志。迁移未完成时，移走 PEM_DATA/mysql.pending 后启动原 SQLite，重试用新空库。成功后保留 PEM_MYSQL_URL 与 mysql.active；如需回退，先备份并核对 MySQL 新写入，再停服移走 mysql.active，恢复原 SQLite 配置。新写入不会自动回迁。','If startup fails, stop and inspect logs. Before completion, move PEM_DATA/mysql.pending aside to resume SQLite and use a fresh empty target for retries. After success keep PEM_MYSQL_URL and mysql.active. To roll back, back up and reconcile MySQL writes, stop, move mysql.active aside and restore SQLite settings. New writes do not migrate back.'))}
+      ${hint(tr('若启动失败，先停服并检查日志。迁移未完成时，移走 PEM_DATA/mysql.pending 后启动原 SQLite，重试用新空库。成功后保留整个 PEM_DATA 和服务器连接配置（如有）。如需回退，先备份并核对 MySQL 新写入，再停服移走 mysql.active，恢复原 SQLite 配置。新写入不会自动回迁。','If startup fails, stop and inspect logs. Before completion, move PEM_DATA/mysql.pending aside to resume SQLite and use a fresh empty target for retries. After success keep all of PEM_DATA and any server connection settings. To roll back, back up and reconcile MySQL writes, stop, move mysql.active aside and restore SQLite settings. New writes do not migrate back.'))}
     </details>`;
 }
 function storageDialog(){
@@ -325,20 +323,31 @@ function storageDialog(){
     <div id="dbReport" aria-live="polite"></div></section>`,{settings:tr('运行设置','Settings'),mysql:'MySQL',redis:'Redis',maintenance:tr('检查修复','Maintenance')});
   bindDatabase(root);
   const options=root.querySelector('#storageOptions'),reload=root.querySelector('[data-op=reloadStorage]');
+  const panes={},sources={env:tr('环境变量','Environment'),config:'settings.toml',web:tr('网页','Web'),default:tr('默认','Default')};
   for(const backend of ['mysql','redis']){
-    const pane=root.querySelector(`[data-pane=${backend}]`),test=pane.querySelector('button[data-op=test]'),info=pane.querySelector('small');
-    test.disabled=true;
-    bindGenerator(pane.querySelector('form'),d=>{
-      const mysql=backend==='mysql';
-      if(mysql&&/^(mysql|sys|performance_schema|information_schema)$/i.test(d.db))return null;
-      const key=mysql?'PEM_MYSQL_URL':'PEM_REDIS_URL';
-      const url=`${mysql?'mysql+pymysql':d.scheme}://${encodeURIComponent(d.account)}:URL_ENCODED_PASSWORD@${d.host}:${Number(d.port)}/${mysql?d.db:Number(d.db)}${mysql?'?charset=utf8mb4':''}`;
-      return {file:`${key} = "${url}"`,env:`${key}="${url}"`};
+    const pane=root.querySelector(`[data-pane=${backend}]`),test=pane.querySelector('[data-op=test]'),info=pane.querySelector('small');
+    const form=pane.querySelector('form'),fields=form.querySelector('fieldset');
+    panes[backend]={pane,form,test};test.disabled=true;
+    handleForm(form,async(data)=>{
+      if(form.hidden)return;
+      const {host,port,account,password,tls,db}=data;
+      form.elements.password.value='';
+      reload.disabled=fields.disabled=test.disabled=true;
+      settingsMessage(root,tr('正在验证连接并保存…','Verifying and saving the connection…'));
+      try{
+        const result=await api('storage',{action:'configure',backend,confirm:data.confirm==='on',
+          connection:{host:host.trim(),port:Number(port),account:account.trim(),password,tls,db:backend==='redis'?Number(db):db.trim()}});
+        await refresh(result);
+        settingsMessage(root,tr('连接已验证并保存。','Connection verified and saved.'));
+      }finally{
+        reload.disabled=fields.disabled=false;
+        test.disabled=state.readOnly||test.dataset.configured!=='true';
+      }
     });
     test.onclick=async()=>{
       test.disabled=true;info.textContent=tr('正在测试…','Testing…');
       try{const result=await api('storage',{action:'test',backend});info.textContent=tr('连接成功 · ','Connected · ')+result.version;}
-      catch(e){info.textContent=errorText(e);}finally{test.disabled=false;}
+      catch(e){info.textContent=errorText(e);}finally{test.disabled=state.readOnly||test.dataset.configured!=='true';}
     };
   }
   async function refresh(saved){
@@ -348,15 +357,23 @@ function storageDialog(){
       const {database,redisEnabled,redisManaged,redisConfigured,redisOnline,cacheEnabled,readCacheSeconds}=data;
       Object.assign(state,{database,redisEnabled,readCacheSeconds});
       $('#storageSummary').innerHTML=databaseInfo();
-      for(const backend of ['mysql','redis']){
-        const pane=root.querySelector(`[data-pane=${backend}]`),configured=data[backend+'Configured'];
-        pane.querySelector('[data-op=test]').disabled=!configured;
-        pane.querySelector('small').textContent=configured?tr('仅测试服务器已配置的地址。','Tests the preset URL only.'):tr('服务器未预置地址。','No preset URL.');
+      for(const [backend,{pane,form,test}] of Object.entries(panes)){
+        const configured=data[backend+'Configured'],managed=data[backend+'ConnectionManaged'];
+        const mysql=backend==='mysql',frozen=mysql&&(database==='mysql'||data.mysqlPending);
+        const source=sources[data[backend+'ConnectionSource']],current=data[backend+'Connection'];
+        form.hidden=state.readOnly||managed||frozen;
+        form.reset();
+        if(current)for(const [key,value] of Object.entries(current))form.elements[key].value=value;
+        labelChoice(form.elements.tls);
+        test.dataset.configured=configured;test.disabled=state.readOnly||!configured;
+        pane.querySelector('small').textContent='';
+        pane.querySelector('[data-connection-status]').textContent=managed?tr(`由服务器配置锁定 · ${source}`,`Managed by the server · ${source}`):
+          frozen?tr('MySQL 正在使用或等待迁移，连接已锁定。','The connection is locked while MySQL is active or awaiting migration.'):
+          configured?tr(`已配置 · ${source}`,`Configured · ${source}`):tr('尚未配置连接。','No connection configured.');
       }
-      const source={env:tr('环境变量','Environment'),config:'settings.toml',web:tr('网页','Web'),default:tr('默认','Default')};
-      options.innerHTML=`${databaseInfo()}${mysqlSwitch(data)}<div class="item"><span>Redis · ${esc(source[data.settingsSource])}</span>${stamp(!redisConfigured?tr('未配置','Not configured'):!redisEnabled?tr('已关闭','Off'):redisOnline?tr('在线','Online'):tr('离线','Offline'),redisOnline?'ok':'neutral')}</div>
+      options.innerHTML=`${databaseInfo()}${mysqlSwitch(data)}<div class="item"><span>Redis · ${esc(sources[data.settingsSource])}</span>${stamp(!redisConfigured?tr('未配置','Not configured'):!redisEnabled?tr('已关闭','Off'):redisOnline?tr('在线','Online'):tr('离线','Offline'),redisOnline?'ok':'neutral')}</div>
         <form id="storageSettings"><fieldset>${opCheck(tr('启用 Redis 共享限流','Enable Redis shared rate limiting'),'redisEnabled',redisEnabled)}
-        ${redisManaged?hint(tr('开关由服务器 PEM_REDIS_ENABLED 锁定。','Locked by PEM_REDIS_ENABLED.')):!redisConfigured?hint(tr('先在 Redis 页生成配置并部署服务器地址。','Deploy the URL from the Redis tab first.')):''}
+        ${redisManaged?hint(tr('开关由服务器 PEM_REDIS_ENABLED 锁定。','Locked by PEM_REDIS_ENABLED.')):!redisConfigured?hint(tr('先在 Redis 页保存连接，或由服务器通过 PEM_REDIS_URL 提供。','Save a connection in the Redis tab first, or set PEM_REDIS_URL on the server.')):''}
         ${opCheck(tr('使用 Redis 读缓存','Use Redis read cache'),'cacheEnabled',cacheEnabled)}
         ${hint(tr(`缓存命中 ${data.redisCacheHits} 次，未命中 ${data.redisCacheMisses} 次。`,`Cache hits: ${data.redisCacheHits}. Misses: ${data.redisCacheMisses}.`))}
         ${opField(tr('管理后台读取缓存（0–600 秒）','PEM Admin read cache (0–600 seconds)'),'readCacheSeconds',readCacheSeconds,'required min="0" max="600"','number')}
@@ -367,12 +384,12 @@ function storageDialog(){
         const test=options.querySelector('[data-op=testMySQL]'),change=options.querySelector('[data-op=switchMySQL]');
         const info=options.querySelector('#mysqlResult'),cancel=data.mysqlPending;
         options.querySelector('[data-op=mysqlSetup]').onclick=()=>dialog.querySelector('.settings-tabs [data-op=mysql]').click();
-        test.disabled=!data.mysqlConfigured;
-        change.disabled=!cancel&&(!data.mysqlConfigured||data.databaseManaged);
+        test.disabled=state.readOnly||!data.mysqlConfigured;
+        change.disabled=state.readOnly||data.databaseManaged||(!cancel&&!data.mysqlConfigured);
         test.onclick=async()=>{
           test.disabled=true;info.textContent=tr('正在测试…','Testing…');
           try{const result=await api('storage',{action:'test',backend:'mysql'});info.textContent=tr('连接成功，目标库为空 · ','Connected, target empty · ')+result.version;}
-          catch(e){info.textContent=errorText(e);}finally{test.disabled=false;}
+          catch(e){info.textContent=errorText(e);}finally{test.disabled=state.readOnly||!data.mysqlConfigured;}
         };
         change.onclick=async()=>{
           if(!await ask(cancel?tr('取消下次启动时的迁移？','Cancel migration on next startup?'):tr('确认已备份 SQLite 和 PEM_DATA，并独占目标空库？下次启动时将迁移所有邮局并切换到 MySQL，现有会话失效。','Have you backed up SQLite and PEM_DATA and reserved an empty database? The next startup will migrate all sites to MySQL and end existing sessions.')))return;
@@ -381,10 +398,11 @@ function storageDialog(){
           catch(e){info.textContent=errorText(e);change.disabled=false;}
         };
       }
-      els.redisEnabled.disabled=redisManaged||!redisConfigured;
-      els.readCacheSeconds.disabled=!!data.readCacheManaged;
+      form.querySelector('[type=submit]').hidden=state.readOnly;
+      els.redisEnabled.disabled=state.readOnly||redisManaged||!redisConfigured;
+      els.readCacheSeconds.disabled=state.readOnly||!!data.readCacheManaged;
       els.redisEnabled.onchange=()=>{
-        els.cacheEnabled.disabled=!els.redisEnabled.checked||!!data.cacheManaged;
+        els.cacheEnabled.disabled=state.readOnly||!els.redisEnabled.checked||!!data.cacheManaged;
         if(!els.redisEnabled.checked)els.cacheEnabled.checked=false;
       };
       els.redisEnabled.onchange();

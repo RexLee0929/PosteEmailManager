@@ -1,16 +1,35 @@
+import json
 import os
 import re
+import ssl
 
 from sqlalchemy import MetaData, create_engine, func, inspect, select, tuple_
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.pool import NullPool
 
 starting = offline = False
 
 
+def web_connection():
+    import store
+    return json.loads(store.cipher.decrypt(store.mysql_config_file.read_bytes()))
+
+
+def web_url(config):
+    return URL.create('mysql+pymysql', username=config['account'], password=config['password'], host=config['host'],
+                      port=config['port'], database=config['db'],
+                      query=dict(charset='utf8mb4', pem_tls=config['tls']))
+
+
 def target_url():
+    import store
+    if not store.MYSQL_URL:
+        try:
+            return web_url(web_connection())
+        except Exception:
+            raise SystemExit('请检查 PEM_DATA/mysql.connection 和 master.key，或在服务器配置 PEM_MYSQL_URL。') from None
     try:
-        url = make_url(os.getenv('PEM_MYSQL_URL', ''))
+        url = make_url(store.MYSQL_URL)
     except Exception:
         raise SystemExit('请检查 PEM_MYSQL_URL 格式。') from None
     if url.drivername != 'mysql+pymysql':
@@ -26,6 +45,21 @@ def target_url():
     return url.set(database=name).update_query_dict({'charset': 'utf8mb4'})
 
 
+def target_engine(url, **kwargs):
+    mode = url.query.get('pem_tls')
+    connect_args = kwargs.pop('connect_args', {})
+    if mode:
+        url = url.difference_update_query(['pem_tls'])
+        connect_args['password'] = url.password.encode('utf-8')
+        if mode == 'tls':
+            connect_args['ssl'] = ssl.create_default_context()
+        elif mode == 'lan':
+            connect_args['ssl_disabled'] = True
+        else:
+            raise ValueError('Invalid MySQL TLS mode')
+    return create_engine(url, hide_parameters=True, connect_args=connect_args, **kwargs)
+
+
 def _identity(source, url):
     import store
     handle = source.scalar(select(store.ConsoleSetting.value).where(store.ConsoleSetting.name == 'handle'))
@@ -34,13 +68,16 @@ def _identity(source, url):
     return store.digest(repr((handle, url.host, url.port or 3306, url.database)))
 
 
-def schedule():
+def _connection_identity(url):
+    import store
+    return store.digest(url.render_as_string(hide_password=False))
+
+
+def schedule(url):
     import store
     with store.engine.connect() as source:
-        identity = _identity(source, target_url())
-    temp = store.pending_file.with_suffix('.tmp')
-    temp.write_bytes(store.cipher.encrypt(identity.encode()))
-    temp.replace(store.pending_file)
+        identity = _identity(source, url)
+    store.write_secret(store.pending_file, identity + '\n' + _connection_identity(url))
 
 
 def startup():
@@ -49,14 +86,14 @@ def startup():
     if pending and (not starting or store.active_file.exists() or store.backend or store.engine.dialect.name != 'sqlite'):
         raise SystemExit('有待执行的数据库切换，请使用原 SQLite 配置启动 app.py，或停服移走 PEM_DATA/mysql.pending。')
     try:
-        url = target_url()
+        url = store.url if not pending and store.mysql_direct and not store.MYSQL_URL else target_url()
         if pending:
             with store.service_lock(exclusive=True):
-                transfer(pending=True)
+                transfer(pending=True, url=url)
                 store.pending_file.replace(store.active_file)
-        engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+        engine = target_engine(url, pool_pre_ping=True, connect_args=dict(connect_timeout=5))
         with engine.connect() as target:
-            if store.cipher.decrypt(store.active_file.read_bytes()).decode() != _identity(target, url):
+            if store.cipher.decrypt(store.active_file.read_bytes()).decode().split('\n', 1)[0] != _identity(target, url):
                 raise SystemExit('MySQL 库与已迁移的管理后台不匹配，请恢复原配置。')
         return engine
     except Exception:
@@ -101,7 +138,7 @@ def _copy(source, target, table):
     return count
 
 
-def transfer(check_only=False, pending=False):
+def transfer(check_only=False, pending=False, url=None):
     import store
     if store.engine.dialect.name != 'sqlite':
         raise SystemExit('请保持 PEM_DATABASE 指向原 SQLite，仅用 PEM_MYSQL_URL 指定新 MySQL。')
@@ -110,11 +147,15 @@ def transfer(check_only=False, pending=False):
     print('实迁移前请停服、停止所有写入并备份 SQLite 和 PEM_DATA；切换后须沿用同一 PEM_DATA 和 master.key。')
     if not check_only:
         print('请独占目标库。MySQL 建表会自动提交，失败后请核查目标库，重试须使用新空库。')
-    stage = '解析 PEM_MYSQL_URL，请核对连接地址及参数'
+    stage = '解析 MySQL 配置，请核对连接地址及参数'
     try:
-        url = target_url()
+        url = url if url is not None else target_url()
+        if pending:
+            identity, _, connection = store.cipher.decrypt(store.pending_file.read_bytes()).decode().partition('\n')
+            if connection != _connection_identity(url) and (connection or not store.MYSQL_URL):
+                raise SystemExit('目标连接参数与确认时不符，请停服核对 mysql.pending 和配置。')
         stage = '连接 MySQL，请检查驱动、地址、凭据和目标库权限'
-        engine = create_engine(url, poolclass=NullPool, hide_parameters=True)
+        engine = target_engine(url, poolclass=NullPool, connect_args=dict(connect_timeout=5))
         with engine.connect() as target:
             if target.exec_driver_sql('SELECT DATABASE()').scalar_one() != url.database:
                 raise SystemExit('实际连接的 MySQL 库与指定库不一致。')
@@ -131,7 +172,7 @@ def transfer(check_only=False, pending=False):
             stage = '锁定并检查 SQLite，请确认已停服并使用正确的源库'
             with store.engine.connect() as source:
                 source.exec_driver_sql('BEGIN IMMEDIATE')
-                if pending and store.cipher.decrypt(store.pending_file.read_bytes()).decode() != _identity(source, url):
+                if pending and identity != _identity(source, url):
                     raise SystemExit('源库或目标与确认时不符，请停服核对 mysql.pending 和配置。')
                 if source.exec_driver_sql('PRAGMA quick_check(1)').scalar() != 'ok':
                     raise SystemExit('SQLite 完整性检查失败。')

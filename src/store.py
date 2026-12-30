@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 import secrets
+import tempfile
 import time
 import tomllib
 from contextlib import contextmanager
@@ -43,9 +44,10 @@ if config.exists() or os.getenv('PEM_CONFIG'):
 DATA = Path(os.getenv('PEM_DATA', root / 'data')).resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 key_file = DATA / 'master.key'
+mysql_config_file = DATA / 'mysql.connection'
 pending_file = DATA / 'mysql.pending'
 active_file = DATA / 'mysql.active'
-if not key_file.exists() and (database_transfer.offline or pending_file.exists() or active_file.exists()):
+if not key_file.exists() and (database_transfer.offline or mysql_config_file.exists() or pending_file.exists() or active_file.exists()):
     raise SystemExit('数据库切换需要原 PEM_DATA/master.key，请先恢复。')
 if not key_file.exists():
     try:
@@ -75,6 +77,8 @@ module_overrides = {name: setting_flag(key, None) for name, key in MODULES.items
 WEBMAIL_AVAILABLE = module_overrides['webmail'] is not False
 collector_default = any(val and re.fullmatch(r'PEM_POSTE_(DATA|SSH)(_[a-f0-9]{16})?', key) for key, val in os.environ.items())
 REDIS_URL = os.getenv('PEM_REDIS_URL', '').strip()
+MYSQL_URL = os.getenv('PEM_MYSQL_URL', '').strip()
+REDIS_CONNECTION = 'redisConnection'
 _cache_seconds = os.getenv('PEM_READ_CACHE_SECONDS', '').strip()
 if _cache_seconds and (not re.fullmatch('[0-9]{1,3}', _cache_seconds) or int(_cache_seconds) > 600):
     raise RuntimeError('PEM_READ_CACHE_SECONDS 需要指定 0–600 的整数')
@@ -85,7 +89,7 @@ PASSKEY_ONLY = setting_flag('PEM_PASSKEY_ONLY', None)
 backend = os.getenv('PEM_DATABASE_TYPE', '').strip().lower()
 url = os.getenv('PEM_DATABASE') or 'sqlite:///' + (DATA / 'manager.sqlite').as_posix()
 if backend == 'mysql':
-    url = os.getenv('PEM_MYSQL_URL') or url
+    url = MYSQL_URL or url
     if not url.startswith('mysql+pymysql://'):
         raise RuntimeError('启用 MySQL 需要配置 PEM_MYSQL_URL 并指定数据库名')
 elif backend == 'sqlite':
@@ -95,8 +99,9 @@ elif backend:
     raise RuntimeError('PEM_DATABASE_TYPE 仅支持 sqlite 或 mysql')
 if not url.startswith(('mysql+pymysql://', 'sqlite:///')):
     raise RuntimeError('PEM_DATABASE 仅支持 mysql+pymysql 或 sqlite')
+mysql_direct = url.startswith('mysql+pymysql://')
 try:
-    if url.startswith('mysql+pymysql://'):
+    if mysql_direct:
         url = make_url(url)
         database = os.getenv('MYSQL_DATABASE')
         if database:
@@ -372,9 +377,9 @@ def log(db, ip, action, target=''):
     db.add(event(time=stamp, ip=ip, action=action, target=target[:320]))
 
 
-def storage_settings(db):
+def storage_snapshot(db):
     rows = dict(db.execute(select(ConsoleSetting.name, ConsoleSetting.value).where(
-        ConsoleSetting.name.in_((*storage_overrides, 'cacheEpoch')))).all())
+        ConsoleSetting.name.in_((*storage_overrides, 'cacheEpoch', REDIS_CONNECTION)))).all())
     settings = dict(redisEnabled=bool(REDIS_URL), cacheEnabled=False, readCacheSeconds=60)
     for name, override in storage_overrides.items():
         if override is not None:
@@ -386,7 +391,11 @@ def storage_settings(db):
     else:
         source = 'web' if 'redisEnabled' in rows else 'default'
     settings['cacheEnabled'] = settings['redisEnabled'] and settings['cacheEnabled']
-    return settings, source, rows.get('cacheEpoch', '')
+    return settings, source, rows.get('cacheEpoch', ''), rows.get(REDIS_CONNECTION, '')
+
+
+def storage_settings(db):
+    return storage_snapshot(db)[:3]
 
 
 def module_settings(db):
@@ -439,6 +448,20 @@ def issue_setup(db):
     console_save(db, 'setup', digest(token))
     console_save(db, 'expires', str(int(time.time()) + 900))
     return token
+
+
+def write_secret(path, text):
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=DATA, prefix=path.name + '.', delete=False) as f:
+            temp = Path(f.name)
+            f.write(cipher.encrypt(text.encode()))
+            f.flush()
+            os.fsync(f.fileno())
+        temp.replace(path)
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
 
 
 @contextmanager
