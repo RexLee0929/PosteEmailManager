@@ -37,7 +37,7 @@ _CONTROL_ERRORS = {
 class ControlError(Problem):
     def __init__(self, issue, status=0):
         self.issue, self.status = issue, status
-        super().__init__(tr(*_CONTROL_ERRORS[issue]).format(status=status), 503 if issue == 'snapshot' else 502)
+        super().__init__(tr(*_CONTROL_ERRORS[issue]).format(status=status), 503 if issue == 'snapshot' else 424)
 
 
 def control_error(issue, status=0):
@@ -131,12 +131,20 @@ def _expired(kind, row, now):
         return False
 
 
-def _save(kind, scope, rows, days):
+def _partial_pages(kind, metadata):
+    return metadata.get('partialPages', 0) if kind == 'karma' and isinstance(metadata, dict) else 0
+
+
+def _save(kind, scope, rows, metadata):
     now = int(time.time())
     cutoff = now - data_policy.get('controls') * 86400
+    partial = bool(_partial_pages(kind, metadata))
     with _database() as db:
-        state = db.execute('SELECT scope FROM control_sync WHERE kind=?', (kind,)).fetchone()
-        if not state or state['scope'] != scope:
+        state, _ = _status(db, kind, scope)
+        was_partial = state and kind == 'karma' and _partial_pages(kind, json.loads(state['days']))
+        if partial and state and not was_partial:
+            raise control_error('limit')
+        if not state or was_partial:
             db.execute('DELETE FROM controls WHERE kind=?', (kind,))
         previous = {r['id']: r for r in db.execute(
             'SELECT id,fingerprint,position,ended,status FROM controls WHERE kind=?', (kind,))}
@@ -151,7 +159,7 @@ def _save(kind, scope, rows, days):
             body = json.dumps(row, ensure_ascii=False, sort_keys=True, allow_nan=False)
             fingerprint = digest(body)
             old = previous.pop(key, None)
-            ended = _expired(kind, row, now) or 0
+            ended = 0 if partial else _expired(kind, row, now) or 0
             status = 'expired' if ended else ''
             if old and old['fingerprint'] == fingerprint:
                 if old['ended'] != ended or old['position'] != pos or old['status'] != status:
@@ -170,7 +178,7 @@ def _save(kind, scope, rows, days):
                     status = 'expired'
             db.execute('UPDATE controls SET ended=?,status=? WHERE kind=? AND id=?', (now, status, kind, key))
         db.execute('DELETE FROM controls WHERE ended>0 AND ended<=?', (cutoff,))
-        db.execute('INSERT OR REPLACE INTO control_sync VALUES (?,?,?,0,0,?)', (kind, scope, now, json.dumps(days)))
+        db.execute('INSERT OR REPLACE INTO control_sync VALUES (?,?,?,0,0,?)', (kind, scope, now, json.dumps(metadata)))
         db.execute('INSERT OR REPLACE INTO control_attempt VALUES (?,?,?,0,?)', (kind, scope, time.time(), ''))
 
 
@@ -209,11 +217,11 @@ def sync(kind, load, force=False, interval=0):
         if interval and not attempt and state and started - state['saved'] < interval and not state['dirty'] and not state['failed']:
             return True
         try:
-            rows, days = load()
+            rows, metadata = load()
             if scope != _scope(kind):
                 raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
             try:
-                _save(kind, scope, rows, days)
+                _save(kind, scope, rows, metadata)
             except ValueError as exc:
                 raise control_error('snapshot') from exc
         except Exception as exc:
@@ -246,7 +254,15 @@ def page(kind, load, page, size, query, day='', offset=None, start_day='', end_d
             raise Problem('项目已变更或邮局未提供可用操作，请刷新列表', 409)
         result = dict(saved=state['saved'], cached=cached, stale=bool(state['failed'] or state['dirty']), page=page)
         if attempt and attempt['code']:
-            result['syncError'] = translate(_failure(attempt).message)
+            failure = _failure(attempt)
+            result['syncError'] = translate(failure.message)
+            if isinstance(failure, ControlError):
+                result['syncErrorKind'] = failure.issue
+                if failure.status:
+                    result['syncUpstreamStatus'] = failure.status
+        partial = _partial_pages(kind, json.loads(state['days'])) if kind == 'karma' else 0
+        if partial:
+            result['partialPages'] = partial
         if kind == 'quarantine':
             days = set(json.loads(state['days']))
             days.update(r[0] for r in db.execute('SELECT DISTINCT day FROM controls WHERE kind=?', (kind,)))

@@ -1506,8 +1506,15 @@ async function operationsPage(view){
     });
     const last=data.total!=null&&!data.errors?Math.max(1,Math.ceil(data.total/p.size)):null;
     const paging=mailPager(opButton,p.page,p.size,data.more,last,!items.length&&data.more);
-    out.innerHTML=`${data.stale?hint(tr('同步未完成，正在显示上次成功同步的记录。','Sync incomplete. Showing the last successful sync.')):''}${data.syncError?hint(data.syncError):''}
-      <div class="between"><small>${esc(opKinds[kind])} · ${tr(`本页 ${items.length} 条`,`On this page: ${items.length}`)}</small><small>${tr('同步于','Synced at')} ${esc(time(data.saved*1000))}</small></div><div class="op-list">${items.join('')||empty(data.stale?tr('上次成功同步无匹配记录','No matching records in the last successful sync'):tr('暂无匹配记录','No matching records'))}</div>`;
+    const partial=data.partialPages;
+    const stale=data.stale?(partial?tr('刷新失败，正在显示上次读取的部分记录。','Refresh failed. Showing the previously read portion.'):
+      tr('同步未完成，正在显示上次成功同步的记录。','Sync incomplete. Showing the last successful sync.')):'';
+    const range=partial?tr(`已达到同步读取上限：仅显示邮局前 ${partial} 页。搜索和分页只覆盖已读取的记录。`,
+      `Sync read limit reached: showing only the first ${partial} Poste.io pages. Search and paging cover only those records.`):'';
+    const noMatch=partial?tr('已读取范围内无匹配记录','No matching records in the portion read'):
+      data.stale?tr('上次成功同步无匹配记录','No matching records in the last successful sync'):tr('暂无匹配记录','No matching records');
+    out.innerHTML=`${stale?hint(stale):''}${range?hint(range):''}${data.syncError?hint(data.syncError):''}
+      <div class="between"><small>${esc(opKinds[kind])} · ${tr(`本页 ${items.length} 条`,`On this page: ${items.length}`)}</small><small>${tr('同步于','Synced at')} ${esc(time(data.saved*1000))}</small></div><div class="op-list">${items.join('')||empty(noMatch)}</div>`;
     insertPager(out.querySelector('.op-list'),paging);
     bindJump(out,n=>{if(n!==p.page){p.page=n;load(true);}});
     out.querySelector('select').onchange=e=>{p.size=mailPageSize(e.target.value);p.page=1;load(true);};

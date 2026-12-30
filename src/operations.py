@@ -446,17 +446,19 @@ def control_rows(web, kind):
             width = len(rows) if width is None else width
             if len(rows) > width or next_source and len(rows) != width:
                 raise operations_cache.control_error('pagination')
+        if len(items) + len(rows) > 10000:
+            break
         for row in rows:
             key = _list_identity(row['cells'][0], kind)
             if key in seen:
                 raise operations_cache.control_error('pagination')
             seen.add(key)
             items.append(dict(row, sourcePage=native, sourceType=source))
-        if len(items) > 10000:
-            break
         if not next_source:
             return items, []
         source = next_source
+    if kind == 'karma' and items:
+        return items, {'partialPages': items[-1]['sourcePage']}
     raise operations_cache.control_error('limit')
 
 
@@ -556,6 +558,13 @@ def reset_password(client, email, lock):
 
 def register(app, poste, field, flag, fresh, lock):
     import collector_hub
+
+    @app.errorhandler(operations_cache.ControlError)
+    def control_failure(error):
+        body = dict(error=error.message, errorKind=error.issue)
+        if error.status:
+            body['upstreamStatus'] = error.status
+        return body, error.code
 
     @app.get('/api/collector')
     def collector_status():
