@@ -7,7 +7,7 @@ from flask import g, request
 
 from language import tr, translate
 from management import combine_scripts
-from poste import EMPTY_SIEVE, Problem, address
+from poste import EMPTY_SIEVE, Problem, address, render_script
 from store import Session, cipher, digest, log
 
 
@@ -209,10 +209,17 @@ def register(app, poste, field, flag, lock):
     def sieve_batch():
         action = field('action')
         if action not in ('preview', 'apply'):
-            raise Problem(tr('未知批量操作', 'Unknown batch action.'))
+            raise Problem(tr('未知操作', 'Unknown action.'))
         apply = action == 'apply'
         emails = targets(5 if apply else 10)
+        manual = 'script' in g.body
+        if manual == ('selection' in g.body):
+            raise Problem(tr('请选择模板或填写手动脚本。', 'Choose templates or enter a manual script.'))
         selection = g.body.get('selection')
+        if manual:
+            source = g.body['script']
+            if not isinstance(source, str) or len(source) > 60000 or not source.strip() or '\0' in source:
+                raise Problem(tr('脚本为空、包含无效字符或超过 60 KB。', 'The script is blank, contains invalid characters or exceeds 60 KB.'))
         tickets = g.body.get('tickets')
         if apply and (not flag('confirm') or not isinstance(tickets, dict)):
             raise Problem(tr('请先预览并确认覆盖现有规则', 'Preview and confirm the replacement first.'))
@@ -222,9 +229,12 @@ def register(app, poste, field, flag, lock):
             item = dict(email=email, ok=False)
             attempted = False
             try:
-                with lock:
-                    script = combine_scripts(selection, email)
-                stamp = fingerprint(email, selection, script)
+                if manual:
+                    script = render_script(source, email)
+                else:
+                    with lock:
+                        script = combine_scripts(selection, email)
+                stamp = fingerprint(email, {'script': source} if manual else selection, script)
                 if apply:
                     ticket = tickets.get(email)
                     if not isinstance(ticket, str) or len(ticket) > 512 or cipher.decrypt(ticket.encode(), ttl=900) != stamp:
