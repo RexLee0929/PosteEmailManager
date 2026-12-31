@@ -47,7 +47,7 @@ function migrationForm(target='',job=null){
   function reset(id){
     const area=$('#'+id+'Counts');
     area.querySelector('b').textContent='—';area.querySelector('.mf-result').textContent='';
-    area.querySelector('.mf-items').replaceChildren();delete area.dataset.error;
+    area.querySelector('.mf-items').replaceChildren();area.querySelector('[data-lookup]')?.remove();delete area.dataset.error;
     form.dataset.phase=form.querySelector('[data-error=true]')?'failed':'ready';
     form.querySelector('.mf-bridge span').textContent=start;dialog.querySelector('.feedback').textContent='';
   }
@@ -86,6 +86,7 @@ function migrationForm(target='',job=null){
       area.querySelector('b').textContent=data.complete?data.total:'≥ '+data.total;
       data.items.sort((a,b)=>(b.total??Infinity)-(a.total??Infinity));
       migrationItems(area,data.items.map(row=>[row.name,row.total??tr('无法读取','Unreadable')]));
+      if(source)attachMigrationLookup(area,fields,data.items);
       if(!data.complete||(!source&&data.total))area.dataset.error='true';
     }catch(e){if(active()){area.dataset.error='true';result.textContent=errorText(e);}}
     finally{
@@ -153,6 +154,9 @@ async function startMigration(form,data){
   try{
     if(source===target)throw new Error(tr('源邮箱和目标邮箱必须不同。','Choose different mailboxes.'));
     if(data.provider==='163'&&!source.endsWith('@163.com'))throw new Error(tr('请输入 @163.com 邮箱。','Enter an @163.com email.'));
+    const {job:previous}=await api(migrationPath);
+    if(previous?.recoverable&&!await ask(tr('开始新迁移将替换上一次任务的恢复记录。请先导出失败清单，确认继续？','Starting a new transfer replaces the previous checkpoint. Export its failure list first. Continue?')))return;
+    if(!form.isConnected||!dialog.open||site!==pemSite.id)return;
     form.inert=true;form.dataset.phase='running';
     form.querySelector('.mf-bridge span').textContent=tr('连接中','Connecting');
     const {job}=await api(migrationPath,{...data,source,target,action:'start'});
@@ -202,7 +206,7 @@ function migrationProgress(form,job){
     area.querySelector('[role=status]').textContent=label+(running&&d.folder?' · '+d.folder:'');
     if(known){bar.max=d.total||1;bar.value=d.copied||(!d.total&&d.state==='done'?1:0);}
     area.querySelector('small').textContent=(known?tr(`已复制 ${d.copied} / ${d.total} 封`,`Copied ${d.copied} / ${d.total}`):tr(`已检查 ${d.finished} / ${d.folders} 个目录`,`Scanned ${d.finished} / ${d.folders} folders`))+tr(` · 跳过 ${d.empty} 个空目录 · ${d.failed} 个错误`,` · ${d.empty} empty folders skipped · ${d.failed} errors`)+(running?tr('。关闭窗口后任务继续。','. Continues after closing.'):d.copied&&d.state!=='done'?tr('。已写入的邮件会保留，重新迁移仍需空邮箱。','. Copied messages are kept. A new transfer requires an empty target.'):'');
-    if(!running&&known)area.querySelector('small').textContent=tr(`共 ${d.total} 封 · 成功 ${d.copied} · 失败 ${d.failedMessages} · 跳过 ${d.skipped} · 待处理 ${d.pending} · 跳过 ${d.empty} 个空目录`,`Total ${d.total} · Copied ${d.copied} · Failed ${d.failedMessages} · Skipped ${d.skipped} · Pending ${d.pending} · ${d.empty} empty folders skipped`);
+    if(!running&&known)area.querySelector('small').textContent=tr(`共 ${d.total+d.skipped} 封 · 成功 ${d.copied} · 失败 ${d.failedMessages} · 跳过 ${d.skipped} · 待处理 ${d.pending} · 跳过 ${d.empty} 个空目录`,`Total ${d.total+d.skipped} · Copied ${d.copied} · Failed ${d.failedMessages} · Skipped ${d.skipped} · Pending ${d.pending} · ${d.empty} empty folders skipped`);
     area.querySelector('.error').innerHTML=d.errors.filter(e=>running||!e.token).map(e=>`<p>${esc(e.folder||phases[d.phase])} ${e.uid?'UID '+esc(e.uid):''} · ${esc(e.detail||reasons[e.code]||e.code)}</p>`).join('');
     if(!running)migrationRecovery(form,d);
     if(running){action.disabled=d.stopping;action.onclick=()=>{action.disabled=true;refresh('cancel');};timer=setTimeout(refresh,650);}

@@ -56,10 +56,11 @@ class Job:
         with _guard:
             d = self.data
             failed = sum(bool(e.get('token')) for e in d['errors'])
+            skipped = sum(f.get('skipped', 0) for f in self.folders)
             pending = max(0, d['total'] - d['copied'] - failed)
             errors = d['errors'][:10] if d['state'] == 'running' else d['errors']
             return dict(d, items=[row.copy() for row in d['items']], errors=[describe(e) for e in errors],
-                        failedMessages=failed, pending=pending, skipped=0,
+                        failedMessages=failed, pending=pending, skipped=skipped,
                         recoverable=d['state'] in ('cancelled', 'partial', 'failed'))
 
     def resolve(self, index, uid):
@@ -349,6 +350,7 @@ def copy_folder(job, src, dst, index, existing):
     count, validity = mail_imap._select(src, name)
     if validity != folder['validity'] or count < row['total']:
         raise checkpoint.Changed('sourceChanged')
+    folder['skipped'] = count - row['total']
     messages = message_sizes(src, row['total'], job)
     ids = sorted(messages, key=int)
     fingerprint = hashlib.sha256(','.join(ids).encode()).hexdigest()
@@ -531,10 +533,10 @@ def register(app, poste, field, fresh, lock):
                         raise Problem(tr('未找到该失败邮件。', 'Failed message not found.'), 404)
         else:
             provider = field('provider')
-            if action not in ('start', 'source', 'target') or provider not in ('163', 'poste'):
+            if action not in ('start', 'source', 'target', 'lookup') or provider not in ('163', 'poste'):
                 raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
             source = address(field('source')) if action != 'target' else ''
-            target = address(field('target')) if action != 'source' else ''
+            target = address(field('target')) if action not in ('source', 'lookup') else ''
         if source == target:
             raise Problem(tr('请选择不同的源邮箱和目标邮箱。', 'Choose distinct source and target mailboxes.'))
         if source and provider == '163' and not source.endswith('@163.com'):
@@ -568,6 +570,20 @@ def register(app, poste, field, fresh, lock):
             if action == 'start' or recover:
                 return start_job(app, key, job or Job(provider, source, target), action,
                                  error['token'] if error else None, src_pwd, dst_pwd)
+        if action == 'lookup':
+            uids = list(dict.fromkeys(re.split(r'[\s,，]+', field('uids'))))
+            if not 1 <= len(uids) <= 20 or not all(re.fullmatch('[1-9][0-9]{0,9}', u) and mail_imap._uid(int(u)) for u in uids):
+                raise Problem(tr('请填写 1 至 20 个有效 UID。', 'Enter 1–20 valid UIDs.'))
+            connect = netease if provider == '163' else local_mail
+            try:
+                with connect(source, src_pwd) as src:
+                    matches = [n for n in folder_list(src) if mail_imap._decode_name(n, src.utf8_enabled) == field('folder', 1024)]
+                    if len(matches) != 1:
+                        raise ValueError('folder')
+                    mail_imap._select(src, matches[0])
+                    return dict(messages=diagnostics.lookup(src, uids))
+            except (OSError, EOFError, ValueError, IndexError, imaplib.IMAP4.error, Problem):
+                raise Problem(tr('请重新验证源邮箱并检查目录。', 'Verify the source and folder again.'), 422) from None
         if inspect:
             return inspect_failure(job, error, src_pwd, action)
         return probe(source or target, src_pwd if source else dst_pwd, False)

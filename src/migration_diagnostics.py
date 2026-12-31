@@ -6,6 +6,7 @@ from flask import Response
 
 import mail_content
 import mail_imap
+from poste import Problem
 
 
 _HEADER_LIMIT = 256 * 1024
@@ -73,3 +74,20 @@ def inspect_message(im, uid, size, download=False):
                   textTruncated=truncated or len(text) > _TEXT_LIMIT,
                   attachments=[dict(name=info['name'], size=info['size']) for info, _, _ in files])
     return result
+
+
+def lookup(im, uids):
+    sizes = {}
+    for uid, meta, _ in mail_imap._fetch(im, list(map(int, uids)), '(UID RFC822.SIZE)'):
+        match = re.search(rb'\bRFC822\.SIZE (\d+)\b', meta, re.I)
+        if match:
+            sizes[str(uid)] = int(match[1])
+    results = []
+    for uid in uids:
+        try:
+            fields = header(im, uid, sizes.get(uid, 0))
+        except (ValueError, IndexError, Problem):
+            fields = dict(unavailable=True)
+        fields.update(uid=uid, size=sizes.get(uid))
+        results.append(fields)
+    return results
