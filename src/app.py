@@ -68,6 +68,7 @@ import sites
 
 if WEBMAIL_AVAILABLE:
     import mail_access
+    import mail_migration
     import webmail
 
 app = Flask(__name__)
@@ -850,6 +851,7 @@ console_users.register(app, field, fresh, lock)
 templates_api.register(app, poste, field, flag, lock)
 if WEBMAIL_AVAILABLE:
     mail_access.register(app, poste, field, fresh, lock)
+    mail_migration.register(app, poste, field, fresh, lock)
     sites.register_mail(app, field, fresh, lock)
     webmail.register(app, saved_tls, SECURE, lock)
 maintenance.register(app, fresh, lock)

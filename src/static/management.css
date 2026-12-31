@@ -38,7 +38,19 @@ button.link{color:var(--green);background:transparent;border:0;padding:.25rem;mi
 .checks .check:has(:checked){background:#effaf5;border-color:#99cbbb}
 #custom textarea{margin-bottom:.5rem}#preview{background:var(--paper);padding:.85rem;border-radius:.7rem}
 #preview pre{font:.87rem/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-dialog:has(#edit,#create){width:min(43rem,94vw)}
+dialog:has(#edit,#create,#migration,#migrationProgress){width:min(43rem,94vw)}
+#dialog:has(#migration){height:min(43rem,92dvh)}
+#migration{margin-top:.3rem;gap:.8rem}
+#migration section+section{border-top:1px solid var(--line)}
+#migration h3{margin:.65rem 0}
+#migration .hint{margin:0}
+#migrationProgress{margin-top:1rem}
+@media(max-width:40rem){#dialog:has(#migration,#migrationProgress){width:100%;height:min(55rem,94dvh)}}
+#migration .fields{margin-block:.75rem}
+#migration :is(section,label),#migrationProgress{min-width:0;overflow-wrap:anywhere}
+#migrationProgress progress{width:100%;margin:.65rem 0;accent-color:var(--green)}
+#migrationProgress dd{font-size:1.25rem;font-weight:600}
+#migrationProgress .error{color:var(--red);font-size:.87rem;margin-block:.5rem}
 dialog .identity{padding:1rem 0}.segments{display:flex;background:var(--paper);padding:.3rem;border-radius:.8rem}
 .segments button{flex:1;border:1px solid transparent;background:none;color:var(--muted)}
 .segments button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 2px 4px #173c3412;border-color:var(--line)}

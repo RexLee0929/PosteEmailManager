@@ -591,6 +591,7 @@ document.addEventListener('submit',async e=>{
       }
       case 'monitor': await api(f.id,data); await start(); break;
       case 'search': await searchBoxes(f); break;
+      case 'migration': await startMigration(f,data); break;
       case 'register': await passkey('register',data.name); await start(); break;
       case 'languageSettings':
         if(data.locale===language){if(dialog.open)dialog.close();else notify(tr('语言已应用','Language applied'));break;}
@@ -660,6 +661,7 @@ document.addEventListener('click',async e=>{
       case 'passkey': await passkey('login'); await start(); break;
       case 'logout': if(!await canSwitch())break; await api('logout',{}); tab='overview'; await start(); break;
       case 'webmail': window.open(webmailURL(),'_blank','noopener,noreferrer');break;
+      case 'migrate': await openMigration(email); break;
       case 'mailLogin':
         if(networkMode()==='server')await chooseMailbox(email);
         else await directMailbox(email);
