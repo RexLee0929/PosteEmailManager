@@ -202,14 +202,15 @@ function migrationProgress(form,job){
     arrow.title=caption;arrow.setAttribute('aria-label',caption);arrow.nextElementSibling.textContent=caption;
     for(const id of migrationSides){
       const source=id==='source',counts=$('#'+id+'Counts');
-      counts.querySelector('b').textContent=known?(source?d.total-d.copied:(d.baseline||0)+d.copied):'—';
-      migrationItems(counts,d.items.filter(row=>!source||row.total).map(row=>source?[row.name,row.total-row.copied]:[row.target,(row.baseline||0)+row.copied]));
+      counts.querySelector('b').textContent=known?(source?d.total-d.copied-(d.ignored||0):(d.baseline||0)+d.copied):'—';
+      migrationItems(counts,d.items.filter(row=>!source||row.total).map(row=>source?[row.name,row.total-row.copied-(row.ignored||0)]:[row.target,(row.baseline||0)+row.copied]));
     }
     area.querySelector('[role=status]').textContent=label+(running&&d.folder?' · '+d.folder:'');
-    if(known){bar.max=d.total||1;bar.value=d.copied||(!d.total&&d.state==='done'?1:0);}
+    if(known){bar.max=d.total||1;bar.value=d.copied+(d.ignored||0)||(!d.total&&d.state==='done'?1:0);}
     area.querySelector('small').textContent=(known?tr(`已复制 ${d.copied} / ${d.total} 封`,`Copied ${d.copied} / ${d.total}`):tr(`已检查 ${d.finished} / ${d.folders} 个目录`,`Scanned ${d.finished} / ${d.folders} folders`))+tr(` · 跳过 ${d.empty} 个空目录 · ${d.failed} 个错误`,` · ${d.empty} empty folders skipped · ${d.failed} errors`)+(running?tr('。关闭窗口后任务继续。','. Continues after closing.'):d.copied&&d.state!=='done'?tr('。已写入的邮件会保留，重新迁移仍需空邮箱。','. Copied messages are kept. A new transfer requires an empty target.'):'');
     if(!running&&known)area.querySelector('small').textContent=tr(`共 ${d.total+d.skipped} 封 · 成功 ${d.copied} · 失败 ${d.failedMessages} · 跳过 ${d.skipped} · 待处理 ${d.pending} · 跳过 ${d.empty} 个空目录`,`Total ${d.total+d.skipped} · Copied ${d.copied} · Failed ${d.failedMessages} · Skipped ${d.skipped} · Pending ${d.pending} · ${d.empty} empty folders skipped`);
     if(d.smart)area.querySelector('small').textContent=tr(`源邮件 ${d.sourceCount} · 已存在 ${d.matched} · 补全 ${d.copied}/${d.total} · 失败 ${d.failedMessages} · 待处理 ${d.pending} · 冲突 ${d.conflicts} · 无法核实 ${d.unreadable}`,`Source ${d.sourceCount} · Existing ${d.matched} · Added ${d.copied}/${d.total} · Failed ${d.failedMessages} · Pending ${d.pending} · Conflicts ${d.conflicts} · Unverifiable ${d.unreadable}`);
+    if(d.ignored)area.querySelector('small').textContent+=tr(` · 已忽略 ${d.ignored}`,` · Ignored ${d.ignored}`);
     area.querySelector('.error').innerHTML=d.errors.filter(e=>running||!e.token).map(e=>`<p>${esc(e.folder||phases[d.phase])} ${e.uid?'UID '+esc(e.uid):''} · ${esc(e.detail||reasons[e.code]||e.code)}</p>`).join('');
     if(!running)migrationRecovery(form,d);
     if(running){action.disabled=d.stopping;action.onclick=()=>{action.disabled=true;refresh('cancel');};timer=setTimeout(refresh,650);}

@@ -1,3 +1,4 @@
+import hashlib
 import re
 from email.parser import BytesHeaderParser
 
@@ -194,15 +195,22 @@ def _verify(im, uid, size, check):
     except (Problem, ValueError, TypeError, LookupError, RecursionError, AttributeError):
         pass
     record(tr('MIME 与附件', 'MIME and attachments'), valid, sum(item['size'] for item in result['attachments']))
-    result['compatible'] = length >= size and all(item['ok'] for item in checks)
+    consistent = all(item['ok'] for item in checks)
+    stable = bool(raw and split and received and len(groups) == 1 and b'\x00' not in raw
+                  and not re.search(br'(?<!\r)\n|\r(?!\n)', raw))
+    result['compatible'] = stable and consistent and abs(length - size) <= 4 and (length == size or length >= 1024)
+    result['manual'] = stable and length != size and not result['compatible']
+    if result['manual']:
+        result['digest'] = hashlib.sha256(raw).hexdigest()
     record(tr('声明大小 RFC822.SIZE', 'Reported RFC822.SIZE'), length == size, size,
            tr(f'声明 {size} 字节，实际 {length} 字节', f'Reported {size} bytes, read {length} bytes'))
     if result['compatible']:
-        result['reason'] = tr('各读取方式的完整字节一致', 'All reads returned identical complete bytes')
+        result['reason'] = (tr('交叉读取一致，大小偏差在 4 字节内，可确认后兼容迁移。', 'Reads agree within 4 bytes. Confirm to copy.')
+                            if length != size else tr('各读取方式的字节一致', 'All reads agree'))
         return result, (raw, flags, date)
     if 0 < length < size:
         result['reason'] = tr('实际字节少于声明大小，可能已截断', 'Fewer bytes than reported; possible truncation')
-    return result, None
+    return result, (raw, flags, date) if result['manual'] else None
 
 
 def diagnose(im, uid, size, check=lambda: None):
@@ -210,10 +218,18 @@ def diagnose(im, uid, size, check=lambda: None):
 
 
 def compatible_message(im, uid, size, job, output):
-    _, verified = _verify(im, uid, size, job.check)
-    if verified is None:
+    report, verified = _verify(im, uid, size, job.check)
+    manual = job.mode == 'retain'
+    if manual:
+        allowed = report.get('manual') and report['digest'] == job.review_digest
+    else:
+        allowed = report['compatible'] and (report['actualSize'] == size or job.mode in ('compat', 'compatAll'))
+    if not allowed or verified is None:
         raise ValueError('inconsistent')
     raw, flags, date = verified
+    if manual:
+        raw = b'X-PEM-Migration: possibly-incomplete\r\n' + raw
+        flags = (flags + ' \\Flagged').strip() if '\\flagged' not in flags.lower() else flags
     job.check()
     if output.write(raw) != len(raw):
         output.seek(0)

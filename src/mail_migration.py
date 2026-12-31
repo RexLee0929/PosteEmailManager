@@ -7,6 +7,7 @@ import ssl
 import tempfile
 import time
 from contextlib import contextmanager, suppress
+from copy import deepcopy
 from threading import RLock, Thread
 from urllib.parse import quote
 
@@ -60,7 +61,7 @@ class Job:
             d = self.data
             failed = sum(bool(e.get('token')) for e in d['errors'])
             skipped = sum(f.get('skipped', 0) for f in self.folders)
-            pending = max(0, d['total'] - d['copied'] - failed)
+            pending = max(0, d['total'] - d['copied'] - failed - d.get('ignored', 0))
             errors = d['errors'][:10] if d['state'] == 'running' else d['errors']
             return dict(d, items=[row.copy() for row in d['items']], errors=[describe(e) for e in errors],
                         failedMessages=failed, pending=pending, skipped=skipped,
@@ -78,6 +79,8 @@ class Job:
             folder['cursor'] = max(folder['cursor'], int(uid))
             self.data['items'][index]['copied'] += 1
             self.data['copied'] += 1
+            if self.inflight and self.inflight.get('decision'):
+                self.data.setdefault('decisions', []).append(self.inflight['decision'])
             self.inflight = None
             if self.data['errors']:
                 self.resolve(index, uid)
@@ -359,10 +362,14 @@ def read_for_copy(src, uid, size, job, file):
 
 def copy_folder(job, src, dst, index, existing):
     row, folder = job.data['items'][index], job.folders[index]
-    failed = {e['uid']: e['token'] for e in job.data['errors'] if e.get('index') == index}
-    if row['copied'] == row['total'] or (job.mode == 'retry' and job.selected not in failed.values()):
+    special = job.mode in ('compat', 'compatAll', 'retain')
+    failed = {e['uid']: e for e in job.data['errors'] if e.get('index') == index and e.get('token')}
+    if special:
+        failed = {uid: e for uid, e in failed.items() if e['code'] == 'size'}
+    single = job.mode in ('retry', 'compat', 'retain')
+    if row['copied'] + row.get('ignored', 0) == row['total'] or (single and not any(e['token'] == job.selected for e in failed.values())):
         return
-    if job.mode == 'retryAll' and not failed:
+    if job.mode in ('retryAll', 'compatAll') and not failed:
         return
     job.update(phase='copy', folder=row['name'])
     name, dest = bytes.fromhex(folder['name']), bytes.fromhex(folder['dest'])
@@ -380,16 +387,26 @@ def copy_folder(job, src, dst, index, existing):
         ids = folder['missing']
     target = mail_imap._quote(dest)
     ready = False
+    ignored = set(folder.get('ignored', []))
     for uid in ids:
-        if job.mode == 'retry' and failed.get(uid) != job.selected:
+        if uid in ignored or (single and failed.get(uid, {}).get('token') != job.selected):
             continue
-        if uid not in failed and (int(uid) <= folder['cursor'] or job.mode == 'retryAll'):
+        if uid not in failed and (int(uid) <= folder['cursor'] or job.mode in ('retryAll', 'compatAll')):
             continue
         job.check()
         size = messages[uid]
         with tempfile.SpooledTemporaryFile(max_size=_chunk) as file:
             try:
-                flags, date = read_for_copy(src, uid, size, job, file)
+                if special:
+                    if size != failed[uid]['size']:
+                        raise checkpoint.Changed('sourceChanged')
+                    try:
+                        flags, date = diagnostics.compatible_message(src, uid, size, job, file)
+                    except ValueError:
+                        failed[uid]['reviewFailed'] = True
+                        continue
+                else:
+                    flags, date = read_for_copy(src, uid, size, job, file)
             except (imaplib.IMAP4.abort, OSError, EOFError):
                 job.failure(src, index, uid, size, 'network', file.tell())
                 raise
@@ -413,6 +430,9 @@ def copy_folder(job, src, dst, index, existing):
                 ready = True
             job.check()
             job.inflight = dict(index=index, uid=uid, size=file.tell(), hash=checkpoint.file_hash(file))
+            if special:
+                job.inflight['decision'] = dict(folder=row['name'], uid=uid, size=size, writtenSize=job.inflight['size'],
+                                                action='retain' if job.mode == 'retain' else 'compat')
             checkpoint.save(job)
             try:
                 status, response = append_file(dst, target, flags, date, file)
@@ -468,7 +488,7 @@ def run(app, job, config, source_password, target_password):
                     for index in range(len(job.folders)):
                         job.check()
                         copy_folder(job, src, dst, index, existing)
-                    state = 'partial' if d['failed'] or d['copied'] < d['total'] else 'done'
+                    state = 'partial' if d['failed'] or d['copied'] + d.get('ignored', 0) < d['total'] else 'done'
         except QuotaExceeded:
             pass
         except (ValueError, IndexError):
@@ -527,6 +547,8 @@ def inspect_failure(job, error, password, action):
         with source(job.data['source'], password) as src:
             mail_imap._select(src, bytes.fromhex(folder['name']), folder['validity'])
             args = src, error['uid'], error['size']
+            if action == 'review':
+                return dict(message=diagnostics.diagnose(*args))
             if action == 'eml':
                 return diagnostics.inspect_message(*args, download=True)
             message = diagnostics.header(*args) if action == 'header' else diagnostics.inspect_message(*args)
@@ -535,6 +557,27 @@ def inspect_failure(job, error, password, action):
         if str(exc) == 'literal size':
             raise Problem(tr('内容为空或超过读取限制（邮件 20 MiB，邮件头 256 KiB）。', 'Empty or oversized response (20 MiB mail, 256 KiB headers).')) from None
         raise Problem(tr('读取失败，请检查源邮箱凭据、目录和 UID 是否仍有效。', 'Check source credentials, folder and UID.'), 422) from None
+
+
+def ignore_failure(key, job, error):
+    if job.inflight or error['code'] == 'uncertain':
+        raise Problem(tr('请先恢复任务核对写入结果。', 'Resume to reconcile pending writes first.'), 409)
+    updated = deepcopy(job)
+    index, uid = error['index'], error['uid']
+    updated.resolve(index, uid)
+    updated.folders[index].setdefault('ignored', []).append(uid)
+    d = updated.data
+    row = d['items'][index]
+    row['ignored'] = row.get('ignored', 0) + 1
+    d['ignored'] = d.get('ignored', 0) + 1
+    d.setdefault('decisions', []).append(dict(action='ignore', folder=row['name'], uid=uid, size=error['size']))
+    if not d['errors'] and d['copied'] + d['ignored'] == d['total']:
+        updated.update(state='done')
+    updated.update(id=secrets.token_hex(16))
+    checkpoint.save(updated)
+    _jobs[key] = updated
+    updated.audit('ignore')
+    return dict(job=updated.snapshot())
 
 
 def register(app, poste, field, fresh, lock):
@@ -557,8 +600,10 @@ def register(app, poste, field, fresh, lock):
                     job.update(stopping=True)
                 return dict(job=job.snapshot())
         fresh()
-        inspect = action in ('header', 'preview', 'eml')
-        recover = action in ('retry', 'retryAll', 'resume')
+        inspect = action in ('header', 'preview', 'eml', 'review')
+        recover = action in ('retry', 'retryAll', 'resume', 'compat', 'compatAll', 'retain', 'ignore')
+        if action in ('compat', 'compatAll', 'retain', 'ignore') and field('confirm') != action:
+            raise Problem(tr('请先确认操作。', 'Confirm the action first.'), 409)
         job = error = None
         if inspect or recover:
             with _guard:
@@ -567,11 +612,18 @@ def register(app, poste, field, fresh, lock):
                     raise Problem(tr('迁移任务已变更。', 'Migration changed.'), 409)
                 provider, source = job.data['provider'], job.data['source']
                 target = '' if inspect else job.data['target']
-                if inspect or action == 'retry':
+                if inspect or action in ('retry', 'compat', 'retain', 'ignore'):
                     token = field('token')
                     error = next((e for e in job.data['errors'] if token and e.get('token') == token), None)
                     if not error:
                         raise Problem(tr('未找到该失败邮件。', 'Failed message not found.'), 404)
+                    if action == 'ignore':
+                        return ignore_failure(key, job, error)
+                if action in ('compat', 'compatAll', 'retain'):
+                    if not any(e.get('token') and e['code'] == 'size' for e in ([error] if error else job.data['errors'])):
+                        raise Problem(tr('仅支持大小不符的失败邮件。', 'Only size mismatches are eligible.'), 409)
+                    if action == 'retain' and not re.fullmatch('[0-9a-f]{64}', field('digest')):
+                        raise Problem(tr('请先完整诊断此邮件。', 'Review this message first.'), 409)
         else:
             provider = field('provider')
             if action not in ('start', 'compare', 'fill', 'source', 'target', 'lookup', 'diagnose') or provider not in ('163', 'poste'):
@@ -621,6 +673,8 @@ def register(app, poste, field, fresh, lock):
             if target and not dst_pwd:
                 dst_pwd = mail_access.credential(client, target, create=True)
             if launch:
+                if action == 'retain':
+                    job.review_digest = field('digest')
                 return start_job(app, key, job or Job(provider, source, target), action,
                                  error['token'] if error else None, src_pwd, dst_pwd)
         if action in ('lookup', 'diagnose'):
