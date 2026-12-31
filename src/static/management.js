@@ -1,8 +1,29 @@
 'use strict';
 let filters, ruleHost='', focusedRule='', ruleSnapshot='', samples=[], popup, healthSerial=0;
+const boxStatuses=[['',tr('全部状态','All statuses')],['active',tr('已启用','Enabled')],['disabled',tr('已停用','Disabled')],['blocked',tr('密码锁定','Password locked')],['hidden',tr('已隐藏','Hidden')]];
+const boxRoles=[['',tr('全部类型','All types')],['admin',tr('管理员','Admin')],['user',tr('普通用户','User')],['redirect',tr('仅转发','Forward only')],['internal',tr('仅内部','Internal only')]];
+const boxSortFields={address:tr('邮箱地址','Email address'),name:tr('名称','Name'),role:tr('角色','Role'),type:tr('类型','Type'),status:tr('状态','Status'),created:tr('创建日期','Created'),updated:tr('更新日期','Updated')};
+const boxSortOptions=[['',tr('默认排序','Default order')],...Object.entries(boxSortFields).flatMap(([key,label])=>[[key,`${label} ↑`],['-'+key,`${label} ↓`]])];
+let boxMemory;
 function resetFilters(host='') {
-  filters={hosts:host?[host]:[],status:'',role:'',sort:'address',showHidden:false};
-  query=''; page=1;
+  filters={hosts:host?[host]:[],status:'',role:'',sort:'',showHidden:false};
+  query='';page=1;boxMemory=null;
+  if(host)saveBoxFilters();
+}
+function saveBoxFilters(){
+  boxMemory??=filterMemory('boxes');
+  if(!query&&!filters.hosts.length&&!boxFiltersActive())boxMemory.clear();
+  else boxMemory.write({...filters,query});
+}
+function restoreBoxFilters(){
+  boxMemory=filterMemory('boxes');
+  const saved=boxMemory.read();
+  query=filterText(saved.query,254).trim();
+  if(Array.isArray(saved.hosts))filters.hosts=saved.hosts.filter(h=>typeof h==='string');
+  for(const [key,options] of [['status',boxStatuses],['role',boxRoles],['sort',boxSortOptions]]){
+    if(options.some(([id])=>id===saved[key]))filters[key]=saved[key];
+  }
+  filters.showHidden=saved.showHidden===true;
 }
 function databaseName(backend){
   return backend==='sqlite'?'SQLite':backend==='mysql'?'MySQL':backend;
@@ -252,20 +273,56 @@ function boxBadge(kind,label){
 function canResetPassword(b,email){
   return b.super_admin===false&&b.domain_admin===false&&email.toLowerCase()!==state.admin.toLowerCase();
 }
+function boxSortHeader(key){
+  const asc=filters.sort===key,desc=filters.sort==='-'+key;
+  const sort=asc?'ascending':desc?'descending':'';
+  const action=asc?tr('降序排列','Sort descending'):tr('升序排列','Sort ascending');
+  return `<th scope="col"${sort?` aria-sort="${sort}"`:''}><button type="button" class="box-sort" data-do="sortBoxes" data-sort="${key}" title="${action}">${boxSortFields[key]}<span aria-hidden="true">${asc?'↑':desc?'↓':'↕'}</span></button></th>`;
+}
+function boxAddress(email){
+  const label=tr('复制邮箱地址','Copy email address');
+  return `<span class="box-address"><button type="button" class="link address" data-do="edit">${esc(email)}</button><button type="button" class="link box-copy" data-do="copyAddress" title="${label}" aria-label="${label} ${esc(email)}">${icon('copy')}</button></span>`;
+}
+async function copyMailboxAddress(btn){
+  const email=btn.closest('[data-email]').dataset.email;
+  try{await navigator.clipboard.writeText(email);}
+  catch{
+    if(!btn.isConnected)return;
+    const field=document.createElement('textarea');
+    field.className='reset-copy-field';field.readOnly=true;field.value=email;
+    (btn.closest('dialog')||document.body).append(field);
+    try{
+      field.focus({preventScroll:true});field.select();field.setSelectionRange(0,email.length);
+      if(!document.execCommand('copy'))throw new Error();
+    }catch{throw new Error(tr('复制失败，请在邮箱详情中长按或选中地址复制。','Copy failed. Open mailbox details and press and hold or select the address to copy.'));}
+    finally{field.remove();}
+  }
+  if(!btn.isConnected)return;
+  if(btn.classList.contains('box-copy'))notify(tr('邮箱地址已复制','Email address copied'));
+  else btn.textContent=tr('已复制','Copied');
+}
 let boxSequence=0;
 async function mailboxes(view,current,force=false,target=page,locate=''){
   const seq=++boxSequence,form=view.querySelector('#search');
+  if(!boxMemory)restoreBoxFilters();
   refreshBatchScope();
-  const p=new URLSearchParams({page:target,limit:mailPageSize(),query,status:filters.status,role:filters.role,sort:filters.sort});
-  if(filters.showHidden)p.set('showHidden','1');
-  if(locate)p.set('locate',locate);
-  filters.hosts.forEach(h=>p.append('domain',h));
   const list=view.querySelector('.mail-list');
   list?.setAttribute('aria-busy','true');
   let data,summary;
   try{
-    [data,summary]=await Promise.all([api('boxes?'+p,undefined,undefined,force),
-      form&&!force?null:api('domains?summary=1',undefined,undefined,force)]);
+    const domainsRequest=form&&!force?null:api('domains?summary=1',undefined,undefined,force);
+    if(domainsRequest&&filters.hosts.length){
+      const directory=await domainsRequest;
+      if(current!==serial||seq!==boxSequence)return;
+      const selected=new Set(filters.hosts),hosts=directory.domains.map(d=>d.name).filter(h=>selected.has(h));
+      if(hosts.length!==filters.hosts.length){filters.hosts=hosts;saveBoxFilters();refreshBatchScope();}
+    }
+    const p=new URLSearchParams({page:target,limit:mailPageSize(),query,status:filters.status,role:filters.role,
+      sort:filters.sort.replace(/^-/,'')||'address',direction:filters.sort.startsWith('-')?'desc':'asc'});
+    if(filters.showHidden)p.set('showHidden','1');
+    if(locate)p.set('locate',locate);
+    filters.hosts.forEach(h=>p.append('domain',h));
+    [data,summary]=await Promise.all([api('boxes?'+p,undefined,undefined,force),domainsRequest]);
   }catch(e){
     if(current===serial&&seq===boxSequence)throw e;
     return;
@@ -276,21 +333,22 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
   const hosts=summary?.domains.map(d=>`<label><input type="checkbox" name="host" value="${esc(d.name)}" ${filters.hosts.includes(d.name)?'checked':''}><span>${esc(d.name)}</span><b>${esc(data.counts[d.name]??0)}</b></label>`).join('');
   if(!form)view.innerHTML=`<section class="panel mailbox">${heading}
   <form id="search"><div class="searchbar"><input name="query" type="search" value="${esc(query)}" maxlength="254" placeholder="${tr('搜索邮箱地址或名称','Search by address or name')}" aria-label="${tr('搜索邮箱','Search mailboxes')}"><button class="primary" type="submit">${tr('搜索','Search')}</button>${button(tr('重置','Reset'),'clear')}</div>
-  <details class="advanced" ${window.matchMedia('(min-width:50.01rem)').matches||boxFiltersActive()?'open':''}><summary>${boxFilterSummary()}</summary><div class="filterbar">${choose(tr('账号状态','Account status'),'status',[['',tr('全部状态','All statuses')],['active',tr('已启用','Enabled')],['disabled',tr('已停用','Disabled')],['blocked',tr('密码锁定','Password locked')],['hidden',tr('已隐藏','Hidden')]],filters.status)}${choose(tr('账号类型','Account type'),'role',[['',tr('全部类型','All types')],['admin',tr('管理员','Admin')],['user',tr('普通用户','User')],['redirect',tr('仅转发','Forward only')],['internal',tr('仅内部','Internal only')]],filters.role)}${choose(tr('排序方式','Sort by'),'sort',[['address',tr('按邮箱地址','Email address')],['created',tr('最近创建','Recently created')],['updated',tr('最近更新','Recently updated')]],filters.sort)}</div><label class="check batch-show-hidden"><input type="checkbox" name="showHidden" ${filters.showHidden?'checked':''} ${filters.status==='hidden'?'disabled':''}>${tr('包括已隐藏邮箱','Include hidden mailboxes')}</label></details>
+  <details class="advanced" ${window.matchMedia('(min-width:50.01rem)').matches||boxFiltersActive()?'open':''}><summary>${boxFilterSummary()}</summary><div class="filterbar">${choose(tr('账号状态','Account status'),'status',boxStatuses,filters.status)}${choose(tr('账号类型','Account type'),'role',boxRoles,filters.role)}${choose(tr('排序方式','Sort by'),'sort',boxSortOptions,filters.sort)}</div><label class="check batch-show-hidden"><input type="checkbox" name="showHidden" ${filters.showHidden?'checked':''} ${filters.status==='hidden'?'disabled':''}>${tr('包括已隐藏邮箱','Include hidden mailboxes')}</label></details>
   <div class="host-filter"><small>${tr('域名 · 可多选','Domains · Select multiple')}</small><div class="row"><button type="button" data-do="allHosts" aria-pressed="${!filters.hosts.length}">${tr('全部','All')}</button>${hosts}</div></div></form>
   <div id="batchTools"></div><div class="mail-list"></div></section>`;
   else{
     form.previousElementSibling.outerHTML=heading;
     if(summary){
       const all=form.querySelector('[data-do=allHosts]');
+      all.setAttribute('aria-pressed',!filters.hosts.length);
       all.parentElement.replaceChildren(all);all.insertAdjacentHTML('afterend',hosts);
     }else form.querySelectorAll('[name=host]').forEach(el=>el.parentElement.querySelector('b').textContent=data.counts[el.value]??0);
   }
   const results=view.querySelector('.mail-list');
   const left=results.scrollLeft;
-  results.innerHTML=`<table><thead><tr><th id="batchAll"></th><th>${tr('邮箱地址','Email address')}</th><th>${tr('名称','Name')}</th><th>${tr('角色','Role')}</th><th>${tr('类型','Type')}</th><th>${tr('规则效果','Rule effects')}</th><th>${tr('状态','Status')}</th><th>${tr('创建日期','Created')}</th><th>${tr('操作','Actions')}</th></tr></thead>
+  results.innerHTML=`<table><thead><tr><th id="batchAll"></th>${boxSortHeader('address')}${boxSortHeader('name')}${boxSortHeader('role')}${boxSortHeader('type')}<th>${tr('规则效果','Rule effects')}</th>${boxSortHeader('status')}${boxSortHeader('created')}<th>${tr('操作','Actions')}</th></tr></thead>
   <tbody>${data.results.map(b=>`<tr data-email="${esc(b.address)}"><td class="batch-check"></td>
-    <td><button type="button" class="link address" data-do="edit">${esc(b.address)}</button></td><td>${esc(b.name||tr('未设置名称','No name'))}</td>
+    <td>${boxAddress(b.address)}</td><td>${esc(b.name||tr('未设置名称','No name'))}</td>
     <td>${boxBadge(b.super_admin?'super':b.domain_admin?'admin':'user',roleName(b))}</td>
     <td>${b.redirect_only?boxBadge('redirect',tr('仅转发','Forward only')):b.internal_only?boxBadge('internal',tr('仅内部','Internal only')):boxBadge('boxes',tr('标准邮箱','Standard'))}</td>
     <td class="batch-effect"></td><td>${statusMark(b)}${b.hidden?`<small>${stamp(tr('已隐藏','Hidden'),'neutral')}</small>`:''}</td><td>${esc(dayText(b.created)||'—')}</td>
@@ -309,7 +367,7 @@ async function mailboxes(view,current,force=false,target=page,locate=''){
   }
 }
 function boxFiltersActive(){
-  return filters.status||filters.role||filters.sort!=='address'||filters.showHidden;
+  return filters.status||filters.role||filters.sort||filters.showHidden;
 }
 function boxFilterSummary(){
   return tr('状态、类型与排序','Status, type and sorting')+(boxFiltersActive()?tr(' · 已筛选',' · Filtered'):'');
@@ -326,6 +384,7 @@ async function searchBoxes(f){
   f.elements.showHidden.disabled=filters.status==='hidden';
   f.querySelector('[data-do=allHosts]').setAttribute('aria-pressed',!filters.hosts.length);
   f.querySelector('summary').textContent=boxFilterSummary();
+  saveBoxFilters();
   await mailboxes($('#view'),serial);
 }
 function trend(rows){
@@ -525,7 +584,15 @@ async function managementAction(action,btn){
     case 'domainBoxes':resetFilters(host);await show('boxes');break;
     case 'resetPassword':resetPasswords([btn.closest('[data-email]').dataset.email]);break;
     case 'allHosts':f.querySelectorAll('[name=host]').forEach(el=>el.checked=false);await searchBoxes(f);break;
-    case 'copyAddress':await navigator.clipboard.writeText(btn.closest('[data-email]').dataset.email);btn.textContent=tr('已复制','Copied');break;
+    case 'sortBoxes':{
+      const form=$('#search'),key=btn.dataset.sort,sort=form.elements.sort;
+      sort.value=filters.sort===key?'-'+key:key;
+      labelChoice(sort);
+      await searchBoxes(form);
+      if(form.isConnected&&document.activeElement===document.body)form.closest('.mailbox').querySelector('th[aria-sort] button')?.focus({preventScroll:true});
+      break;
+    }
+    case 'copyAddress':await copyMailboxAddress(btn);break;
   }
 }
 

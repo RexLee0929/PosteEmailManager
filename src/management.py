@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime, timezone
 
 from flask import g
 from sqlalchemy import delete, select
@@ -170,6 +171,32 @@ def mailbox_hidden(mailboxes):
         return hidden
 
 
+def box_sort_time(value):
+    if isinstance(value, (int, float)):
+        return value / 1000
+    try:
+        stamp = datetime.fromisoformat(value)
+        return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return float('-inf')
+
+
+def box_sort_key(row, order):
+    if order == 'role':
+        return 2 if row.get('super_admin') else 1 if row.get('domain_admin') else 0
+    if order == 'type':
+        return 2 if row.get('redirect_only') else 1 if row.get('internal_only') else 0
+    if order == 'status':
+        if row.get('disabled'):
+            return 2
+        if row.get('password_blocked'):
+            return 1
+        return 0 if row.get('disabled') is False else 3
+    if order in ('created', 'updated'):
+        return box_sort_time(row.get(order))
+    return (row.get(order) or '').casefold()
+
+
 def list_boxes(mailboxes, args, pins=()):
     page = args.get('page', type=int) if 'page' in args else 1
     limit = args.get('limit', type=int) if 'limit' in args else 15
@@ -178,7 +205,9 @@ def list_boxes(mailboxes, args, pins=()):
     query = args.get('query', '').strip().casefold()
     hosts = {domain(h) for h in args.getlist('domain')}
     status, role, order = args.get('status', ''), args.get('role', ''), args.get('sort', 'address')
-    if page is None or not 1 <= page <= 100000 or len(query) > 254 or order not in ('address', 'created', 'updated'):
+    direction = args.get('direction', 'desc' if order in ('created', 'updated') else 'asc')
+    if (page is None or not 1 <= page <= 100000 or len(query) > 254 or direction not in ('asc', 'desc') or
+            order not in ('address', 'name', 'role', 'type', 'status', 'created', 'updated')):
         raise Problem('请检查页码、排序和搜索词')
     if status not in ('', 'disabled', 'active', 'blocked', 'hidden') or role not in ('', 'admin', 'user', 'redirect', 'internal'):
         raise Problem('未知的筛选条件')
@@ -205,9 +234,9 @@ def list_boxes(mailboxes, args, pins=()):
         counts[host] = counts.get(host, 0) + 1
         if not hosts or host in hosts:
             rows.append(row)
-    rows.sort(key=lambda b: b['address'].casefold())
     if order != 'address':
-        rows.sort(key=lambda b: b[order] or '', reverse=True)
+        rows.sort(key=lambda b: b['address'].casefold())
+    rows.sort(key=lambda b: box_sort_key(b, order), reverse=direction == 'desc')
     if pins:
         rows.sort(key=lambda b: b['address'].lower() not in pins)
     locate = args.get('locate', '').lower()

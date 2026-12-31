@@ -119,3 +119,16 @@
   .batch-actions{margin-inline-start:0}
   .reset-panel code{flex-basis:100%}
 }
+
+.mail-list th:has(.box-sort){padding-block:0}
+.mail-list .box-sort{width:100%;min-height:3rem;padding:0;border:0;background:transparent;font:inherit;white-space:normal;gap:.15rem}
+.mail-list .box-sort span{flex:none;font-weight:600}
+.mail-list th[aria-sort] .box-sort,.mail-list .box-sort:is(:hover,:focus-visible){color:var(--green);font-weight:600}
+.mail-list .box-address{display:inline-flex;align-items:center;max-width:100%;vertical-align:middle;gap:.1rem}
+.mail-list .box-address .address{min-width:0;overflow-wrap:anywhere;white-space:normal}
+#app .mail-list td .box-copy{flex:none;justify-content:center;width:2rem;min-height:2rem;padding:0;color:var(--muted)}
+#app .mail-list td .box-copy:is(:hover,:focus-visible){color:var(--green);background:var(--paper)}
+.mail-list .box-copy svg{width:1.05rem;height:1.05rem}
+@container (width < 54rem){
+  #app .mail-list td .box-copy{width:2.75rem;min-height:2.75rem}
+}
