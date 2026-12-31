@@ -200,13 +200,23 @@ function compose(host,original='') {
     <div class="checks">${rows.map((r,i)=>`<label class="check"><input type="checkbox" name="rule" value="${r.id}" ${!editing&&r.default?'checked':''}><small>${i+1}</small><strong>${esc(r.name)}</strong>${r.default?stamp(tr('默认','Default')):''}</label>`).join('')}</div>`:hint(tr('此域名暂无模板，可直接编写脚本。','This domain has no templates. You can write a script directly.'))}
     <div class="between"><label class="check"><input type="checkbox" name="custom" ${editing?'checked':''}>${editing?tr('编辑当前脚本','Edit current script'):tr('使用自定义脚本','Use a custom script')}</label>${button(tr('预览结果','Preview result'),'preview','rules')}</div>
     <div id="custom"><textarea name="script" rows="7" spellcheck="false" aria-label="${tr('自定义脚本','Custom script')}"></textarea>${syntax}</div>
-    <div id="preview" hidden><small></small><pre></pre>${button(tr('转为自定义脚本','Use as custom script'),'customize')}</div>`;
+    <div id="preview" hidden><small></small><pre></pre></div>`;
   box.querySelector('textarea').value=original;syncComposer();
+}
+let previewSequence=0;
+function showRulePreview(open){
+  const box=$('#composer'),btn=box.querySelector('[data-do=preview]');
+  previewSequence++;
+  $('#preview').hidden=!open;
+  $('#custom').hidden=open||!box.querySelector('[name=custom]').checked;
+  btn.setAttribute('aria-controls','preview');
+  btn.setAttribute('aria-expanded',String(open));
+  btn.lastChild.textContent=open?tr('收起预览','Hide preview'):tr('预览结果','Preview result');
 }
 function syncComposer(){
   const box=$('#composer'), custom=box.querySelector('[name=custom]').checked;
   const n=box.querySelectorAll('[name=rule]:checked').length;
-  $('#preview').hidden=true;$('#custom').hidden=!custom;
+  showRulePreview(false);
   $('#selected').textContent=custom?tr('自定义脚本','Custom script'):n?tr(`已选 ${n} 条`,`${n} selected`):tr('未选择规则','No rules selected');
   box.querySelector('[data-do=preview]').disabled=!custom&&!n;
   if($('#edit'))$('#edit button[type=submit]').disabled=!custom&&!n;
@@ -221,13 +231,15 @@ function rulePayload(f){
   return {apply:!!selection.length,selection};
 }
 async function previewRules(f){
+  if(!$('#preview').hidden){showRulePreview(false);return;}
+  const seq=++previewSequence;
   const email=()=>f.dataset.email||`${f.elements.user.value.trim()||'preview'}@${f.elements.domain.value}`;
   const body=()=>({email:email(),...rulePayload(f)}), request=body();
   const {script}=await api('sieve/preview',request);
-  if(!f.isConnected||JSON.stringify(request)!==JSON.stringify(body()))return;
+  if(!f.isConnected||seq!==previewSequence||JSON.stringify(request)!==JSON.stringify(body()))return;
   $('#preview small').textContent=tr('应用到 ','Apply to ')+request.email;$('#preview pre').textContent=script;
-  $('#preview').hidden=false;$('#preview').scrollIntoView({block:'nearest'});
-  $('#preview button').hidden=f.elements.custom.checked||(!f.dataset.email&&!f.elements.user.value.trim());
+  showRulePreview(true);
+  $('#preview').scrollIntoView({block:'nearest'});
 }
 
 const metric=(title,value,sub='',extra='')=>`<div class="card"><small>${esc(title)}</small><strong>${esc(value??'—')}</strong>${extra}<small>${esc(sub)}</small></div>`;
@@ -457,7 +469,7 @@ async function managementChange(el){
     syncComposer();
   }
 }
-document.addEventListener('input',e=>{if(e.target.closest('#composer,#create [name=user]'))$('#preview').hidden=true;});
+document.addEventListener('input',e=>{if(e.target.closest('#composer,#create [name=user]'))showRulePreview(false);});
 async function managementAction(action,btn){
   const f=btn.form,host=btn.closest('[data-host]')?.dataset.host;
   switch(action){
@@ -508,9 +520,6 @@ async function managementAction(action,btn){
       f.querySelectorAll('[name=rule]').forEach((c,i)=>c.checked=action==='allRules'||(action==='defaults'&&rows[i].default));syncComposer();break;
     }
     case 'preview':await previewRules(f);break;
-    case 'customize':
-      if(f.elements.script.value&&!await ask(tr('用预览结果替换编辑区的内容？','Replace the editor contents with the preview?')))break;
-      f.elements.script.value=$('#preview pre').textContent;f.elements.custom.checked=true;await managementChange(f.elements.custom);break;
     case 'profile':case 'sieveTab':boxTab(action==='sieveTab');break;
     case 'domainRules':ruleHost=host;await show('rules');break;
     case 'domainBoxes':resetFilters(host);await show('boxes');break;
