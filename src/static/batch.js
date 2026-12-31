@@ -471,6 +471,11 @@
       if(selected.has(row.email))selected.set(row.email,row.hidden);
       row.input=check(row.box,row.email,false);
       row.input.onchange=()=>set([row],row.input.checked);
+      row.box.closest('tr').onclick=event=>{
+        if(!selected.size||hiding||event.defaultPrevented||event.target.closest('button,a,input,label,select,textarea,[role=button],[contenteditable]'))return;
+        if(window.getSelection()?.isCollapsed===false)return;
+        set([row],!selected.has(row.email));
+      };
     }
     function inScope() {
       return canWrite()&&form.isConnected&&tools.contains(actions)&&selectionScope===key&&key===scope();
@@ -479,6 +484,7 @@
       return selected.size>0&&[...selected.values()].every(Boolean);
     }
     function sync() {
+      mailbox.classList.toggle('batch-selecting',!!selected.size&&!hiding);
       let n=0;
       for(const {email,input} of rows) {
         input.checked=selected.has(email);

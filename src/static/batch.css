@@ -13,6 +13,7 @@
 .batch-show-hidden{width:fit-content;margin-top:.3rem}
 #batchAll,.mail-list td.batch-check{width:2.9rem;padding-inline:0;text-align:center}
 #batchAll .check,.batch-check .check{justify-content:center;min-width:2.75rem;touch-action:manipulation}
+.mailbox.batch-selecting .mail-list tr[data-email]{cursor:pointer}
 .mail-list tr:has(.batch-check input:checked){background:var(--paper)}
 .mail-list .batch-effect{overflow-wrap:anywhere;font-size:.84rem;color:var(--muted)}
 .mail-list .batch-effect button.link{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;overflow-wrap:anywhere;text-align:left;font-weight:500;font-size:inherit;line-height:1.5;min-height:0;padding:0;max-width:100%}
