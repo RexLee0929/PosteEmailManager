@@ -44,6 +44,7 @@ dialog:has(#edit,#create,#migration,#migrationProgress){width:min(43rem,94vw)}
 #migration section+section{border-top:1px solid var(--line)}
 #migration h3{margin:.65rem 0}
 #migration .hint{margin:0}
+#migration .migration-warning{margin-top:.45rem;color:#925218;font-size:.87rem;font-weight:600}
 #migrationProgress{margin-top:1rem}
 @media(max-width:40rem){#dialog:has(#migration,#migrationProgress){width:100%;height:min(55rem,94dvh)}}
 #migration .fields{margin-block:.75rem}

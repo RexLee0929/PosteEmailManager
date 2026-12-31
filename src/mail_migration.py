@@ -5,7 +5,6 @@ import re
 import secrets
 import ssl
 import tempfile
-from collections import Counter
 from contextlib import contextmanager, suppress
 from threading import RLock, Thread
 from urllib.parse import quote
@@ -31,6 +30,10 @@ class Cancelled(Exception):
     pass
 
 
+class TargetCheckFailed(Exception):
+    pass
+
+
 class QuotaExceeded(Exception):
     pass
 
@@ -41,7 +44,7 @@ class Job:
         self.server = g.server
         self.data = dict(id=secrets.token_hex(16), provider=provider, source=source, target=target,
                          state='running', phase='target', folder='', folders=0, finished=0,
-                         copied=0, skipped=0, total=0, failed=0, errors=[], stopping=False)
+                         copied=0, empty=0, total=0, failed=0, errors=[], stopping=False)
 
     def update(self, **fields):
         with _guard:
@@ -61,7 +64,7 @@ class Job:
         d = self.data
         with Session.begin() as db:
             log(db, self.ip, '邮箱迁移 · ' + state,
-                f"{d['source']} → {d['target']} · +{d['copied']} / ={d['skipped']} / !{d['failed']}")
+                f"{d['source']} → {d['target']} · +{d['copied']} / ={d['empty']} / !{d['failed']}")
 
 
 @contextmanager
@@ -111,8 +114,26 @@ def folder_list(im):
     return result
 
 
-def folder_plan(src, dst):
-    folders, existing = folder_list(src), folder_list(dst)
+def require_empty(job, dst, name=None):
+    job.update(phase='check', folder='')
+    try:
+        folders = folder_list(dst) if name is None else [name]
+        for folder in folders:
+            job.check()
+            job.update(folder=mail_imap._decode_name(folder, dst.utf8_enabled))
+            result = mail_imap._ok(dst.select(mail_imap._quote(folder), readonly=True))
+            if not result or not isinstance(result[0], bytes) or not result[0].isdigit():
+                raise ValueError('EXISTS')
+            if int(result[0]):
+                raise TargetCheckFailed('nonempty')
+    except (ValueError, IndexError, Problem, imaplib.IMAP4.error) as exc:
+        raise TargetCheckFailed('unchecked') from exc
+    job.update(folder='')
+    return folders
+
+
+def folder_plan(src, dst, existing):
+    folders = folder_list(src)
     source, root = mail_imap.mailboxes(src)
     target, prefix = mail_imap.mailboxes(dst)
     special = {name: target.get(key, prefix + mail_imap._FOLDERS[key][1].encode()) for key, name in source.items()}
@@ -150,8 +171,8 @@ def message_sizes(im, count, job):
     return sizes
 
 
-def read_message(im, uid, size, job, output=None):
-    checksum, offset = hashlib.sha256(), 0
+def read_message(im, uid, size, job, output):
+    offset = 0
     while True:
         job.check()
         attrs = 'UID FLAGS INTERNALDATE' if not offset else 'UID'
@@ -175,12 +196,10 @@ def read_message(im, uid, size, job, output=None):
             flags = ' '.join(flag.decode() for flag in imaplib.ParseFlags(meta)
                              if flag.lower() in (b'\\seen', b'\\answered', b'\\flagged', b'\\draft')
                              or re.fullmatch(rb'[a-zA-Z0-9$._+-]{1,100}', flag))
-        checksum.update(raw)
-        if output is not None:
-            output.write(raw)
+        output.write(raw)
         offset += len(raw)
         if offset == size:
-            return checksum.digest(), flags, date
+            return flags, date
         if offset > size or not raw:
             raise ValueError('partial message')
 
@@ -198,31 +217,29 @@ def append_file(im, name, flags, date, file):
 def copy_folder(job, src, dst, name, dest, exists):
     job.update(phase='scan', folder=mail_imap._decode_name(name, False))
     count = int(mail_imap._ok(src.select(mail_imap._quote(name), readonly=True))[0])
+    if not count:
+        job.update(empty=job.data['empty'] + 1)
+        return
     job.update(total=job.data['total'] + count)
     messages = message_sizes(src, count, job)
     target = mail_imap._quote(dest)
-    job.check()
-    if not exists:
-        mail_imap._ok(dst.create(target))
-        mail_imap._ok(dst.subscribe(target))
-    if not messages:
-        return
-    existing = Counter()
-    sizes = set(messages.values())
-    current = int(mail_imap._ok(dst.select(target, readonly=True))[0])
-    for uid, size in message_sizes(dst, current, job).items():
-        if size in sizes:
-            digest, _, _ = read_message(dst, uid, size, job)
-            existing[digest] += 1
+    ready = False
     job.update(phase='copy')
     for uid, size in messages.items():
         try:
             with tempfile.SpooledTemporaryFile(max_size=_chunk) as file:
-                digest, flags, date = read_message(src, uid, size, job, file)
-                if existing[digest]:
-                    existing[digest] -= 1
-                    job.update(skipped=job.data['skipped'] + 1)
-                    continue
+                flags, date = read_message(src, uid, size, job, file)
+                job.check()
+                if not ready:
+                    if not job.data['copied']:
+                        exists = dest in require_empty(job, dst)
+                    elif exists:
+                        require_empty(job, dst, dest)
+                    job.update(phase='copy', folder=mail_imap._decode_name(name, False))
+                    if not exists:
+                        mail_imap._ok(dst.create(target))
+                        mail_imap._ok(dst.subscribe(target))
+                    ready = True
                 job.check()
                 status, response = append_file(dst, target, flags, date, file)
                 if status != 'OK':
@@ -246,10 +263,11 @@ def run(app, job, config, source_password, target_password):
             source = netease if d['provider'] == '163' else local_mail
             with local_mail(d['target'], target_password) as dst:
                 job.check()
+                existing = require_empty(job, dst)
                 job.update(phase='source')
                 with source(d['source'], source_password) as src:
                     job.update(phase='folders')
-                    plan = list(folder_plan(src, dst))
+                    plan = list(folder_plan(src, dst, existing))
                     job.update(folders=len(plan))
                     for item in plan:
                         job.check()
@@ -261,6 +279,8 @@ def run(app, job, config, source_password, target_password):
                             job.issue('folder')
                         job.update(finished=d['finished'] + 1)
                     state = 'partial' if d['failed'] else 'done'
+        except TargetCheckFailed as exc:
+            job.issue(str(exc))
         except Cancelled:
             state = 'cancelled'
         except ssl.SSLError:
