@@ -34,7 +34,7 @@ awk -v file="$PACKAGE" '$2 == file' SHA256SUMS | sha256sum -c - &&
 
 ### 核对镜像
 
-进入模板所在目录，读取该版程序指定的标签。在线主机直接执行以下命令。离线主机跳过 `docker pull`，导入后再执行 `docker image inspect`。
+进入模板所在目录，读取该版程序指定的标签。使用 GitHub v1.0.2 发行附件时，按下方离线导入步骤加载镜像，跳过 `docker pull`，导入后再执行 `docker image inspect`。只有在 Docker Hub 已提供所选标签时才直接拉取。
 
 ```bash
 cd /opt/pem-release

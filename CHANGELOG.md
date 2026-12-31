@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-31
+
+### Added
+
+- 支持从网易 163 或当前 Poste.io 邮箱按文件夹复制到本邮局。全新迁移要求目标为空，智能补全先比对已有邮件，确认后只写入缺失项。
+- 迁移任务保存加密检查点，支持中断恢复、单封和批量重试、下载 EML、导出 JSON 清单以及忽略指定邮件。
+- 可按目录和 UID 查询邮件头，逐封核对完整读取、分段读取、正文、附件与声明大小。大小偏差最多 4 字节且实际至少 1024 字节的邮件可在通过交叉校验后确认兼容迁移。手动保留的异常副本会加星标和专用邮件头。
+- WebMail 支持在自定义和多级文件夹中阅读、搜索、移动和复制邮件。
+
+### Changed
+
+- 邮箱列表支持跨页排序、复制地址和点行多选。按后台账户与邮局记忆筛选条件，可分别设置表头与内容的对齐方式。
+- 迁移与诊断分为两个页面，切换时保留预览分页、查询结果和展开状态。管理后台和 WebMail 统一使用页面内表单提示。
+
+### Fixed
+
+- 修复查询邮箱后迁移按钮移位、下拉菜单滚动条越界以及弹窗和表格出现整圈焦点框的问题。
+
 ## [1.0.1] - 2026-12-30
 
 ### Added
@@ -43,6 +61,7 @@
 - 支持通行密钥、服务器端 IP 访问策略、管理审计、SQLite、MySQL 和可选 Redis。
 - 提供 Docker 镜像、Compose 与 Caddy 部署模板和 Linux 原生运行包。从早期开发版升级前请备份数据库、原 `master.key`、访问策略和证书，并核对采集器参数的配置来源。
 
-[Unreleased]: https://github.com/RexLee0929/PosteEmailManager/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/RexLee0929/PosteEmailManager/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/RexLee0929/PosteEmailManager/releases/tag/v1.0.2
 [1.0.1]: https://github.com/RexLee0929/PosteEmailManager/releases/tag/v1.0.1
 [1.0.0]: https://github.com/RexLee0929/PosteEmailManager/releases/tag/v1.0.0

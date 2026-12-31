@@ -1,6 +1,6 @@
 # 升级或回退 PEM
 
-本文适用于从 1.0.0 或较早开发部署升级到 PEM 1.0.1。PEM 管理后台、WebMail 和采集器共用镜像分发，组件显示版本分别为 `1.0.1`、`1.0.0`、`1.0.0`。以同一正式发行镜像更新仍在用的组件，并记录实际镜像 ID，采集器显示 `1.0.0` 时也能核对来源。原生部署按 [Linux 原生安装与升级](Native-Install.md) 将新版本准备在独立目录，切换时沿用原服务配置和数据。
+本文适用于从 1.0.0、1.0.1 或 1.0.2 开发版升级到 PEM 1.0.2。PEM 管理后台、WebMail 和采集器共用镜像分发，组件显示版本分别为 `1.0.2`、`1.0.0`、`1.0.0`。以同一正式发行镜像更新仍在用的组件，并记录实际镜像 ID，采集器显示 `1.0.0` 时也能核对来源。原生部署按 [Linux 原生安装与升级](Native-Install.md) 将新版本准备在独立目录，切换时沿用原服务配置和数据。
 
 ## 升级前检查版本和恢复点
 
@@ -24,9 +24,13 @@ docker compose config --services
 | SQLite、MySQL 和 Redis | 保留 `PEM_DATA` 及原外部连接配置。已有 MySQL 时，核对 PEM 账户可创建新增表并为已有表添加列。先完成升级并核对数据库，再独立安排 [MySQL 迁移](Storage-and-Backup.md)。已有 `mysql.pending` 时应先在原版本完成或取消排程。网页连接参数与新迁移标记需要 1.0.1；旧版依赖服务器配置。 |
 | 旧模板锁定采集设置 | 先记录有效值。要交给网页时，从管理端移除 `PEM_COLLECTOR_ENABLED`，从采集端移除 `PEM_COLLECTOR_INTERVAL`、`PEM_COLLECTOR_PREVIEW`、`PEM_COLLECTOR_DETAILS`，同时检查 `env_file`、覆盖文件和 TOML。保留监听、URL、站点 ID、证书路径、挂载和明确需要的锁定值。 |
 
+## 从开发版接续迁移
+
+升级前停止正在执行的邮箱迁移，导出失败清单，备份原数据目录中的密钥和 `migration-*.checkpoint`。升级后用原后台账户进入同一邮局，核对任务中的源地址、目标地址和已复制数量。检查点可用时选择「恢复全部未完成邮件」。如果只有 JSON 清单或目标目录已发生变化，请重新做[智能补全](Mailboxes-and-Sieve.md#按文件夹迁移邮箱)。确认新任务会替换原检查点。回退程序后，已写入 Poste.io 的邮件仍在目标邮箱中。
+
 ## 分阶段更新管理后台与采集器
 
-1. 在对应 Compose 配置中固定镜像 `rexlee929/posteemailmanager:1.0.1`。在有环境替换的模板中确认 `PEM_IMAGE` 指向该标签。在线部署在两端原目录分别 `docker compose pull PosteEmailManager`、`docker compose pull PEM-Collector`；离线部署先校验同版镜像归档，再在运行主机用 `docker load -i` 导入。确认已获得新版镜像再进入停机窗口。
+1. 在对应 Compose 配置中固定镜像 `rexlee929/posteemailmanager:1.0.2`。在有环境替换的模板中确认 `PEM_IMAGE` 指向该标签。从 [v1.0.2 发行页](https://github.com/RexLee0929/PosteEmailManager/releases/tag/v1.0.2) 下载并校验镜像归档，在各运行主机执行 `docker load -i PosteEmailManager-1.0.2-linux-amd64.tar.gz`。确认 `docker image inspect rexlee929/posteemailmanager:1.0.2` 成功后再进入停机窗口。
 2. 暂停采集上报、确认备份完成，从原管理目录更新后台。重建后应能登录，且 `status` 中数据库、站点数和模块状态符合预期。若出现初始化页或错误的数据库类型，先停服并核对实际挂载或连接。
 
 ```bash
