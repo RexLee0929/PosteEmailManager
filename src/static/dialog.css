@@ -2,7 +2,11 @@ html:has(body>dialog[open]){overflow:hidden;overscroll-behavior:none}
 dialog:has(>.dialog-scroll){padding:0;overflow:clip}
 dialog[open]:has(>.dialog-scroll){display:flex;flex-direction:column}
 .dialog-scroll{flex:1 1 auto;min-height:0;min-width:0;margin:.35rem .5rem;padding:var(--dialog-padding,1rem);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;scrollbar-gutter:stable}
-.dialog-scroll:focus-visible{outline-offset:-2px}
+:where(dialog,form,fieldset,div,section,article,main,aside,nav,header,footer,table,thead,tbody,tr,td,th,ul,ol,pre):where(:not([contenteditable])):focus-visible{outline:none}
+:where(button,a[href],summary,input,textarea,select,.mr-chip bdi,[role=button],[role=option],[role=menuitem],[role=switch],[role=link],[role=tab]):focus-visible{outline:2px solid var(--green);outline-offset:2px}
+:where(summary,a[href],.mr-chip bdi):focus-visible{border-radius:.3rem}
+:where(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button],[type=submit],#wmQuery),textarea,select,.choice):focus:not([aria-invalid=true]){border-color:var(--green);box-shadow:0 0 0 3px #08786326;outline:none}
+@media(forced-colors:active){:is(input,textarea,select,.choice):focus-visible{outline:2px solid Highlight;outline-offset:2px}}
 
 :is(.options,.mf-suggest,#wmContext):not([hidden]){display:flex;flex-direction:column;overflow:clip;scrollbar-gutter:auto;padding:.4rem}
 .option-scroll{position:relative;min-height:0;min-width:0;overflow:hidden auto;overflow-wrap:anywhere;overscroll-behavior:contain;overflow-anchor:none}

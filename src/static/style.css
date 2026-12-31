@@ -33,7 +33,6 @@ input[type=file]{padding:.45rem}
 label{display:grid;gap:.45rem;font-size:.92rem;font-weight:600;min-width:0;grid-template-columns:minmax(0,1fr)}
 textarea,#created,code{font:.91rem/1.6 Consolas,monospace}
 textarea{resize:vertical;background:#fafcfb}
-:focus-visible{outline:3px solid #49b5a5;outline-offset:2px}
 form,fieldset{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;min-width:0}
 form{margin-top:1.15rem}
 fieldset{border:0;padding:0}

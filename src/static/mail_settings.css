@@ -89,7 +89,6 @@
 #mailSettings .ms-switch::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; }
 #mailSettings .ms-switch:checked { background: var(--green); }
 #mailSettings .ms-switch:checked::before { transform: translateX(18px); }
-#mailSettings :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 #mailSettings footer {
   position: sticky;
   bottom: 0;

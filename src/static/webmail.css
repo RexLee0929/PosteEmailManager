@@ -13,7 +13,6 @@ button,input,select,textarea{min-width:0;background:white;border:1px solid #cbda
 button{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;font-size:.9rem;font-weight:600;cursor:pointer;min-height:2.5rem;touch-action:manipulation;transition:background .14s,color .14s}
 button:hover{color:var(--green);background:var(--paper)}button:disabled{opacity:.55;cursor:default}
 .primary{color:white;background:var(--green);border-color:transparent}.primary:hover{background:#056452;color:white}
-:focus-visible{outline:2px solid var(--green);outline-offset:1px}
 input[type=checkbox],input[type=radio]{width:1rem;height:1rem;accent-color:var(--green);margin:0;cursor:pointer;flex:none}
 dialog{height:min(12rem,92dvh);max-width:calc(100% - 1.5rem);max-height:92dvh;border:1px solid var(--line);border-radius:1.15rem;box-shadow:0 1.4rem 5rem #10373330;color:var(--ink);--dialog-padding:1.15rem 1rem}
 dialog::backdrop{background:#102d2a66}
