@@ -635,7 +635,8 @@ async function syncUpdated(){
   const request=++syncRequest,page=Number(log?.dataset.page||1);
   const roots=[panel,log].filter(Boolean);
   try{
-    const data=await api(`sync?page=${page}&${log?.dataset.filters||''}`);
+    const filters=log?.filterParams()||'';
+    const data=await api(`sync?page=${page}&${filters}`);
     if(request!==syncRequest)return;
     const status=syncStatus(data);
     for(const root of roots){
@@ -645,8 +646,8 @@ async function syncUpdated(){
     }
     if(!log?.isConnected)return;
     const list=log.querySelector('.sync-list');
-    if(log.dataset.shown&&(log.dataset.shown!==String(data.page)||log.dataset.applied!==(log.dataset.filters||'')))list.scrollIntoView({block:'start'});
-    log.dataset.applied=log.dataset.filters||'';
+    if(log.dataset.shown&&(log.dataset.shown!==String(data.page)||log.dataset.applied!==filters))list.scrollIntoView({block:'start'});
+    log.dataset.applied=filters;
     list.innerHTML=data.runs.map((run,i)=>`<div class="log-entry">${syncRecord({...run,changes:[],truncated:false},false)}<button type="button" data-run="${i}">${tr('详情','Details')}</button></div>`).join('')||hint(tr('暂无同步记录。','No sync history yet.'));
     list.querySelectorAll('button[data-run]').forEach(btn=>btn.onclick=()=>logWindow(tr('同步详情','Sync details'),syncRecord(data.runs[Number(btn.dataset.run)],true)));
     log.dataset.page=log.dataset.shown=String(data.page);log.dataset.more=String(data.more);
@@ -675,14 +676,19 @@ function syncLogPage(view){
     <div class="sync-list log-scroll"></div></section>`;
   const log=view.querySelector('#syncLog');bindSyncControls(log);
   insertPager(log.querySelector('.sync-list'),`<div class="row sync-pager">${opButton(tr('上一页','Previous'),'syncPrev')}<small class="sync-page"></small>${opButton(tr('下一页','Next'),'syncNext')}</div>`);
+  const memory=filterMemory('syncLog'),saved=memory.read();
+  const kind=log.querySelector('[name=kind]'),query=log.querySelector('[name=query]');
+  if(['mail','health'].includes(saved.kind))kind.value=saved.kind;
+  query.value=filterText(saved.query,200);
+  let range=filterRange(saved.range),applied={kind:kind.value,query:query.value};
   const filter=()=>{
-    const params=new URLSearchParams();
-    log.querySelectorAll('.sync-filter [name]').forEach(f=>params.set(f.name,f.value));
-    log.dataset.page=1;log.dataset.filters=params;syncUpdated();
+    applied={kind:kind.value,query:query.value.trim()};
+    memory.write({...applied,range});log.dataset.page=1;syncUpdated();
   };
-  bindRange(log,filter);
+  const renderRange=bindRange(log,value=>{range=value;filter();});
+  log.filterParams=()=>new URLSearchParams({...applied,...renderRange(range)}).toString();
   log.querySelector('[data-op=syncFilter]').onclick=filter;
-  log.querySelector('[type=search]').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)filter();};
+  query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)filter();};
   log.querySelector('[data-op=syncRefresh]').onclick=syncUpdated;
   for(const [op,step] of [['syncPrev',-1],['syncNext',1]]){
     const btn=log.querySelector(`[data-op=${op}]`);btn.disabled=true;
@@ -1472,11 +1478,20 @@ async function operationsPage(view){
   view.innerHTML=`<section class="panel operations"><div class="segments op-tabs" role="group" aria-label="${tr('邮件管控','Mail controls')}">${Object.entries(opKinds).map(([k,title])=>opButton(title,k)).join('')}</div>
   <div id="opFilters"></div><div id="opResult" aria-live="polite"></div></section>`;
   const root=view.querySelector('.operations'),out=root.querySelector('#opResult'),tools=root.querySelector('#opFilters');
-  const panes=Object.fromEntries(Object.keys(opKinds).map(k=>[k,{page:1,query:'',size:mailPageSize(),dates:new URLSearchParams(),reads:new Map()}]));
+  const tabMemory=filterMemory('operations'),last=tabMemory.read().kind;
+  const panes=Object.fromEntries(Object.keys(opKinds).map(k=>{
+    const memory=filterMemory('operations-'+k),saved=memory.read();
+    return [k,{memory,page:1,query:filterText(saved.query,200),size:mailPageSize(),range:filterRange(saved.range),reads:new Map()}];
+  }));
   const isMail=k=>k==='queue'||k==='quarantine';
-  let kind='quarantine',seq=0,rows=[];
+  let kind=typeof last==='string'&&Object.hasOwn(opKinds,last)?last:'quarantine',seq=0,rows=[];
   const searchInput=()=>tools.querySelector('input[type=search]');
-  const params=(k,p)=>({kind:k,query:p.query,page:p.page,size:p.size,...k==='quarantine'?{allDays:true,...Object.fromEntries(p.dates)}:{}});
+  const params=(k,p)=>({kind:k,query:p.query,page:p.page,size:p.size,...k==='quarantine'?{allDays:true,...dateBounds(p.range)}:{}});
+  function applyFilter(p,clear=false){
+    p.page=1;p.query=clear?'':searchInput().value.trim();
+    if(clear){p.range={};p.memory.clear();}
+    else p.memory.write({query:p.query,range:p.range});
+  }
 
   function read(k,p,refresh){
     const body=params(k,p),key=JSON.stringify(body),hit=p.reads.get(key);
@@ -1547,7 +1562,8 @@ async function operationsPage(view){
     if(!root.isConnected||n!==seq)return;
     out.removeAttribute('aria-busy');
     if(error){
-      tools.innerHTML=`<div class="between"><h3>${esc(opKinds[k])}</h3>${opButton(tr('重试','Retry'),'refresh')}</div>`;
+      const reset=p.query||p.range.days||p.range.from?opButton(tr('重置','Reset'),'clear'):'';
+      tools.innerHTML=`<div class="between"><h3>${esc(opKinds[k])}</h3>${reset}${opButton(tr('重试','Retry'),'refresh')}</div>`;
       out.innerHTML=hint(errorText(error));
       return;
     }
@@ -1558,14 +1574,14 @@ async function operationsPage(view){
     rows=data.items;
     tools.innerHTML=`${k==='queue'&&!state.collectorEnabled?hint(tr('采集器已关闭，队列邮件无法预览。仍可查看列表、重试和丢弃邮件。','The collector is off. Queue previews are unavailable. You can still list, retry and discard messages.')):''}
       ${!isMail(k)?hint(tr('仅管理 Poste.io 邮件连接策略。管理后台登录 IP 策略由服务器单独控制。','These rules apply to Poste.io mail connections. The server separately controls IP access to PEM Admin.')):''}
-      <div class="op-tools">${k==='quarantine'?dateRange(p.dates):''}
+      <div class="op-tools">${k==='quarantine'?dateRange():''}
         <div class="row"><input type="search" aria-label="${tr('搜索记录','Search records')}" placeholder="${isMail(k)?tr('按当前列表中的地址、主题或编号搜索','Search this list by address, subject or ID'):tr('搜索 IP 或备注','Search by IP or comment')}" value="${esc(p.query)}" maxlength="200">${opButton(tr('搜索','Search'),'search','primary')}${opButton(tr('重置','Reset'),'clear')}${opButton(tr('从邮局刷新','Refresh from Poste.io'),'refresh')}${k==='manual'&&!data.stale?opButton(tr('新增','Add'),'add','primary'):''}</div></div>
       ${data.errors?hint(tr(`${data.errors} 个文件无法解析`,`Files that could not be parsed: ${data.errors}`)):''}${k==='quarantine'&&data.total?hint(tr(`共 ${data.total} 封（含历史记录）`,`Messages including history: ${data.total}`)):''}`;
     const search=searchInput();search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)tools.querySelector('[data-op=search]').click();};
-    if(k==='quarantine')bindRange(tools,()=>{
-      p.dates=new URLSearchParams([...tools.querySelectorAll('.date-range input')].map(f=>[f.name,f.value]));
-      p.query=search.value.trim();p.page=1;load();
-    });
+    if(k==='quarantine'){
+      const renderRange=bindRange(tools,value=>{p.range=value;applyFilter(p);load();});
+      renderRange(p.range);
+    }
     paint(data,p);
     if(scroll)root.scrollIntoView({block:'start'});
   }
@@ -1574,7 +1590,7 @@ async function operationsPage(view){
     const btn=e.target.closest('[data-op]');if(!btn||btn.disabled)return;
     const k=btn.dataset.op;
     if(Object.hasOwn(opKinds,k)){
-      if(k!==kind){kind=k;await load();}
+      if(k!==kind){kind=k;tabMemory.write({kind});await load();}
       return;
     }
     const selected=kind,p=panes[selected],n=seq,row=rows[Number(btn.closest('[data-index]')?.dataset.index)];
@@ -1590,8 +1606,7 @@ async function operationsPage(view){
     };
     btn.disabled=true;
     try{
-      if(k==='clear')p.dates=new URLSearchParams();
-      if(k==='search'||k==='clear'){p.query=k==='clear'?'':searchInput().value.trim();p.page=1;}
+      if(k==='search'||k==='clear')applyFilter(p,k==='clear');
       if(k==='prev')p.page--;
       if(k==='next')p.page++;
       if(k==='deliveryLookup'){const id=row.uid||row.file;return openDeliveryLog(id.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.\d+)?/i)?.[0]||id);}

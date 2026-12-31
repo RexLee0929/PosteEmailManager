@@ -18,7 +18,11 @@ async function systemLogsPage(view){
     connected:tr('已连接','Connected'),connection_error:tr('连接错误','Connection error'),operation_error:tr('操作错误','Operation error'),
     listener_started:tr('接收端已启动','Receiver started'),listener_error:tr('接收端启动失败','Receiver failed to start')};
   const active=serial, admin=state?.role==='admin';
-  let section='pem', minutes=5, bounds=null, result=null, before=[null], sequence=0, loadedSettings=false;
+  const memory=filterMemory('systemLog'),saved=memory.read();
+  let section=typeof saved.section==='string'&&Object.hasOwn(names,saved.section)?saved.section:'pem';
+  if(section==='redis'&&!state.redisEnabled)section='pem';
+  let minutes=[1,5,30].includes(saved.minutes)?saved.minutes:5;
+  let bounds=null, result=null, before=[null], sequence=0, loadedSettings=false;
   view.innerHTML=`<section class="panel system-logs"><div class="row system-log-sources" role="group" aria-label="${tr('日志来源','Log sources')}"></div>
     <p class="hint" data-log-source></p>
     <div class="row system-log-period" role="group" aria-label="${tr('时间范围','Time range')}">${[1,5,30].map(n=>`<button type="button" data-log-minutes="${n}">${tr(`近 ${n} 分钟`,`Last ${n} min`)}</button>`).join('')}
@@ -39,6 +43,12 @@ async function systemLogsPage(view){
   function localField(at){
     const value=new Date(at);
     return new Date(at-value.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  }
+  if(Number.isSafeInteger(saved.from)&&Number.isSafeInteger(saved.to)&&saved.from>=0&&saved.to>saved.from&&
+      saved.to-saved.from<=31*86400000&&saved.to<=Date.now()+60000){
+    bounds={from:saved.from,to:saved.to};minutes=0;
+    from.value=localField(bounds.from);to.value=localField(bounds.to);
+    custom.hidden=false;customButton.setAttribute('aria-expanded','true');
   }
   function paintControls(redisEnabled){
     sourceButtons.innerHTML=Object.entries(names).filter(([key])=>key!=='redis'||redisEnabled).map(([key,name])=>
@@ -68,7 +78,7 @@ async function systemLogsPage(view){
       finally{save.disabled=false;}
     };
   }
-  async function load(reopen=false){
+  async function load(reopen=false,remember=false){
     const id=++sequence;
     message('');range.textContent='';pages.hidden=true;exportButton.disabled=true;
     table.innerHTML=empty(tr('正在读取日志…','Loading logs…'));
@@ -78,6 +88,7 @@ async function systemLogsPage(view){
       const data=await api('system-logs?'+search);
       if(!attached()||id!==sequence)return;
       result=data;
+      if(remember)memory.write({section,...(bounds||{minutes})});
       paintControls(data.redisEnabled);
       if(!loadedSettings){paintSettings(data);loadedSettings=true;}
       range.textContent=`${time(data.from)} — ${time(data.to)} (${displayZone})`;
@@ -90,7 +101,7 @@ async function systemLogsPage(view){
         empty(tr('该时段没有系统日志。','No system logs in this time range.'));
     }catch(e){if(attached()&&id===sequence){table.replaceChildren();message(e.message);}}
   }
-  function first(){before=[null];return load();}
+  function first(remember=true){before=[null];return load(false,remember);}
   paintControls(state.redisEnabled);
   sourceButtons.onclick=e=>{
     const b=e.target.closest('[data-log-section]');if(!b||section===b.dataset.logSection)return;
@@ -132,5 +143,5 @@ async function systemLogsPage(view){
     }catch(e){if(attached()&&id===sequence)message(e.message);}
     finally{if(attached()&&id===sequence)exportButton.disabled=false;}
   };
-  await first();
+  await first(false);
 }

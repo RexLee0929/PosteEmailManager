@@ -19,27 +19,54 @@ function notify(text, bad=false) {
 }
 const reads=new Map(), effectsCache=new Map();
 const cachedPaths=new Set(['health','domains','boxes','box','box/activity','sieve/effect','doctor','activity/summary','activity/delivery','activity/login']);
+function filterMemory(name){
+  const key=state?.authenticated&&state.manager&&state.site?'pem-filters:'+JSON.stringify([state.site,state.server,state.manager,name]):'';
+  return {
+    read(){
+      try{
+        const saved=key&&JSON.parse(localStorage.getItem(key));
+        if(saved&&typeof saved==='object'&&!Array.isArray(saved))return saved;
+      }catch{}
+      return {};
+    },
+    write(value){try{if(key)localStorage.setItem(key,JSON.stringify(value));}catch{}},
+    clear(){try{if(key)localStorage.removeItem(key);}catch{}}
+  };
+}
+function filterText(value,max){
+  return typeof value==='string'&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value)?value:'';
+}
 function shiftDay(value,n){
   const d=new Date(value+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);
 }
-function dateRange(filters=new URLSearchParams(),limit=0){
-  const end=filters.get('to')||(limit?dayText(Date.now()):''),start=filters.get('from')||(limit?shiftDay(end,-6):'');
-  return `<div class="row date-range" data-limit="${limit}"><input type="hidden" name="from" value="${esc(start)}"><input type="hidden" name="to" value="${esc(end)}">${[[1,tr('今天','Today')],[3,tr('近3天','Last 3 days')],[7,tr('近7天','Last 7 days')]].map(([n,label])=>`<button type="button" data-days="${n}">${label}</button>`).join('')}<button type="button" data-calendar></button></div>`;
+function filterRange(saved,limit=0){
+  const {days,from,to}=saved||{};
+  if([1,3,7].includes(days))return {days};
+  const valid=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&shiftDay(d,0)===d;
+  if(valid(from)&&valid(to)&&from>='1970-01-01'&&from<=to&&to<=dayText(Date.now())&&(!limit||to<=shiftDay(from,limit-1)))return {from,to};
+  return limit?{days:7}:{};
+}
+function dateBounds(range){
+  if(!range.days)return range;
+  const to=dayText(Date.now());
+  return {from:shiftDay(to,1-range.days),to};
+}
+function dateRange(limit=0){
+  return `<div class="row date-range" data-limit="${limit}"><input type="hidden" name="from"><input type="hidden" name="to">${[[1,tr('今天','Today')],[3,tr('近3天','Last 3 days')],[7,tr('近7天','Last 7 days')]].map(([n,label])=>`<button type="button" data-days="${n}">${label}</button>`).join('')}<button type="button" data-calendar></button></div>`;
 }
 function bindRange(root,apply){
   const bar=root.querySelector('.date-range'),from=bar.querySelector('[name=from]'),to=bar.querySelector('[name=to]'),trigger=bar.querySelector('[data-calendar]');
   const limit=Number(bar.dataset.limit);
-  function update(start,end,run=true){
+  bar.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>apply({days:Number(b.dataset.days)}));
+  trigger.onclick=()=>calendarDialog(from.value,to.value,limit,(from,to)=>apply(from?{from,to}:{}));
+  trigger.title=tr('选择日期','Select dates');
+  return range=>{
+    const bounds=dateBounds(range),{from:start='',to:end=''}=bounds;
     from.value=start;to.value=end;
     trigger.textContent=start?(start===end?start:`${start} — ${end}`):tr('指定日期','Custom dates');
-    trigger.title=tr('选择日期','Select dates');
-    bar.querySelectorAll('[data-days]').forEach(b=>b.setAttribute('aria-pressed',end===dayText(Date.now())&&start===shiftDay(end,1-Number(b.dataset.days))));
-    if(run)apply();
-  }
-  bar.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{const today=dayText(Date.now());update(shiftDay(today,1-Number(b.dataset.days)),today);});
-  trigger.onclick=()=>calendarDialog(from.value,to.value,limit,update);
-  update(from.value,to.value,false);
-  return ()=>{const today=dayText(Date.now());update(limit?shiftDay(today,-6):'',limit?today:'',false);};
+    bar.querySelectorAll('[data-days]').forEach(b=>b.setAttribute('aria-pressed',range.days===Number(b.dataset.days)));
+    return bounds;
+  };
 }
 function calendarDialog(start,end,limit,apply,available=null){
   const today=dayText(Date.now()),single=!!available,box=document.createElement('dialog');
@@ -374,7 +401,7 @@ async function loadDomains(force=false) {
   if(current!==serial) throw new Error(tr('页面已切换，请重试','The page changed. Try again.'));
   domains=data.domains; templates=data.templates; library=data.library;
 }
-async function show(name,force=false) {
+async function show(name,force=false,deliveryLookup='') {
   if(!await canSwitch()) return;
   if($('header .webmail'))$('header .webmail').hidden=name!=='overview';
   if(tab!==name) window.scrollTo(0,0);
@@ -407,24 +434,33 @@ async function show(name,force=false) {
     } else if(name==='doctor') {
       await doctorPage(view,force);
     } else if(name==='activity') {
-      await activityPage(view,force);
+      await activityPage(view,force,deliveryLookup);
     } else if(name==='preferences') {
       preferencesPage(view);
     } else if(name==='audit') {
-      let size=mailPageSize(),seq=0,filters=new URLSearchParams();
+      const memory=filterMemory('audit'),saved=memory.read();
+      const filters=new URLSearchParams({action:filterText(saved.action,80),ip:filterText(saved.ip,45),target:filterText(saved.target,320)});
+      let size=mailPageSize(),seq=0,range=filterRange(saved.range);
       async function loadAudit(num){
-        const id=++seq;
-        const {events,more,actions,last_page,page:actual}=await api(`audit?page=${num}&limit=${size}&${filters}`,undefined,undefined,force);if(current!==serial||id!==seq)return;
-        num=actual;view.innerHTML=`<div class="panel"><div class="between"><h2>${tr('管理操作','Admin actions')}</h2>${button(tr('刷新','Refresh'),'audit','refresh')}</div><div class="row log-fields" id="auditFilters">${choose(tr('操作','Action'),'action',[['',tr('全部','All')],...actions],filters.get('action')||'')}${[['ip','IP'],['target',tr('对象','Target')]].map(([key,label])=>`<label>${label}<input name="${key}" type="search" value="${esc(filters.get(key)||'')}"></label>`).join('')}${dateRange(filters)}<button type="button" data-filter>${tr('筛选','Filter')}</button></div><div class="scroll event-list log-scroll"><table><thead><tr><th>${tr('时间','Time')}</th><th>${tr('来源 IP','Source IP')}</th><th>${tr('操作','Action')}</th><th>${tr('对象','Target')}</th></tr></thead><tbody>${events.map((e,i)=>`<tr><td><button type="button" data-audit="${i}">${esc(time(e.time))}</button></td><td>${esc(e.ip)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td></tr>`).join('')}</tbody></table></div></div>`;
+        const id=++seq,params=new URLSearchParams({...Object.fromEntries(filters),...dateBounds(range)});
+        const {events,more,actions,last_page,page:actual}=await api(`audit?page=${num}&limit=${size}&${params}`,undefined,undefined,force);if(current!==serial||id!==seq)return;
+        if(filters.get('action')&&!actions.some(([key])=>key===filters.get('action'))){
+          filters.delete('action');memory.write({...Object.fromEntries(filters),range});return loadAudit(1);
+        }
+        num=actual;view.innerHTML=`<div class="panel"><div class="between"><h2>${tr('管理操作','Admin actions')}</h2>${button(tr('刷新','Refresh'),'audit','refresh')}</div><div class="row log-fields" id="auditFilters">${choose(tr('操作','Action'),'action',[['',tr('全部','All')],...actions],filters.get('action')||'')}${[['ip','IP'],['target',tr('对象','Target')]].map(([key,label])=>`<label>${label}<input name="${key}" type="search" maxlength="${key==='ip'?45:320}" value="${esc(filters.get(key)||'')}"></label>`).join('')}${dateRange()}<button type="button" data-filter>${tr('筛选','Filter')}</button></div><div class="scroll event-list log-scroll"><table><thead><tr><th>${tr('时间','Time')}</th><th>${tr('来源 IP','Source IP')}</th><th>${tr('操作','Action')}</th><th>${tr('对象','Target')}</th></tr></thead><tbody>${events.map((e,i)=>`<tr><td><button type="button" data-audit="${i}">${esc(time(e.time))}</button></td><td>${esc(e.ip)}</td><td>${esc(e.action)}</td><td>${esc(e.target)}</td></tr>`).join('')}</tbody></table></div></div>`;
         insertPager(view.querySelector('.event-list'),mailPager(activityButton,num,size,more,last_page));
         if(id>1)view.querySelector('.event-list').scrollIntoView({block:'start'});
         bindJump(view,n=>loadAudit(n).catch(failure));
         view.querySelectorAll('[data-audit]').forEach(btn=>btn.onclick=()=>{const e=events[Number(btn.dataset.audit)];logWindow(e.action,`<p>${esc(time(e.time))} · ${esc(e.ip)}</p><pre>${esc(e.target)}</pre>`);});
         const toolbar=view.querySelector('#auditFilters');
-        const filter=()=>{toolbar.querySelectorAll('[name]').forEach(f=>filters.set(f.name,f.value));loadAudit(1).catch(failure);};
+        const filter=()=>{
+          toolbar.querySelectorAll('select,input[type=search]').forEach(f=>filters.set(f.name,f.value));
+          memory.write({...Object.fromEntries(filters),range});loadAudit(1).catch(failure);
+        };
         toolbar.querySelector('[data-filter]').onclick=filter;
         toolbar.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.type==='search')filter();};
-        bindRange(toolbar,filter);
+        const renderRange=bindRange(toolbar,value=>{range=value;renderRange(range);filter();});
+        renderRange(range);
         $('[name=mailSize]').onchange=e=>{size=mailPageSize(e.target.value);loadAudit(1).catch(failure);};
         $('[data-activity=prev]').onclick=()=>loadAudit(num-1).catch(failure);
         $('[data-activity=next]').onclick=()=>loadAudit(num+1).catch(failure);

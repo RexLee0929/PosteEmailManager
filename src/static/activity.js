@@ -66,8 +66,7 @@ async function detailWindow(row,summary){
   }
   await load();
 }
-let deliveryLookup='';
-function openDeliveryLog(id){deliveryLookup=String(id||'');return show('activity',true);}
+function openDeliveryLog(id){return show('activity',true,String(id||''));}
 function activityDelivery(row) {
   const event=row.event;
   const [label,tone]={accepted:[tr('SMTP 已接收','SMTP accepted'),'neutral'],temporary:[tr('临时拒收','Temporary rejection'),'warning'],
@@ -134,9 +133,11 @@ function activityNote(data,kind) {
 function collectorNotice(){
   return `<div class="between collector-off">${hint(tr('采集器已关闭。请在设置中启用采集器并配置只读数据源。','The collector is off. Enable it in Settings and configure a read-only data source.'))}${button(tr('设置','Settings'),'preferences','preferences')}</div>`;
 }
-async function activityList(element,kind,email='',force=false) {
+async function activityList(element,kind,email='',force=false,lookup='') {
   if(!state.collectorEnabled){element.innerHTML=collectorNotice();return;}
-  const history=!!email, summary=kind==='summary';
+  const history=!!email, summary=kind==='summary', limit=summary?31:0;
+  const tabMemory=filterMemory('activity');
+  if(!history&&!summary&&!lookup&&tabMemory.read().kind==='login')kind='login';
   const root=document.createElement('section');
   root.className='activity'+(history?' act-history':element.classList.contains('panel')?'':' panel');
   element.replaceChildren(root);
@@ -144,7 +145,7 @@ async function activityList(element,kind,email='',force=false) {
   const title=history?`<h3>${tr('登录记录','Login history')}</h3>`:summary?`<h2>${tr('邮箱活动','Mailbox activity')}</h2>`:tabs;
   const placeholder=summary?tr('搜索邮箱地址或名称','Search address or name'):tr('搜索邮箱、IP、日期或编号','Search mailbox, IP, date or ID');
   root.innerHTML=`<div class="between">${title}${activityButton(tr('刷新','Refresh'),'refresh','refresh')}</div>
-    ${history?'<div class="act-latest"></div>':`<div class="row log-fields">${summary?'':'<div class="kind-fields"></div>'}<label>IP<input name="ip" maxlength="45"></label>${dateRange(undefined,summary?31:0)}</div>
+    ${history?'<div class="act-latest"></div>':`<div class="row log-fields">${summary?'':'<div class="kind-fields"></div>'}<label>IP<input name="ip" maxlength="45"></label>${dateRange(limit)}</div>
     <div class="row act-filter"><input type="search" maxlength="254" placeholder="${placeholder}" aria-label="${placeholder}">${activityButton(tr('搜索','Search'),'search','','primary')}${activityButton(tr('重置','Reset'),'clear')}</div>`}
     <div class="act-results" aria-live="polite"></div>`;
   const input=root.querySelector('input[type=search]'), results=root.querySelector('.act-results');
@@ -153,9 +154,23 @@ async function activityList(element,kind,email='',force=false) {
     status.setAttribute('role','status');
     root.querySelector('h2').append(status);
   }
-  let page=1, applied=new URLSearchParams(), latest, expanded=false, next=false, seq=0, size=mailPageSize();
-  const resetDates=history?null:bindRange(root,()=>load('search'));
-  if(input&&kind==='delivery'&&deliveryLookup){input.value=deliveryLookup;deliveryLookup='';}
+  let page=1, applied={}, latest, expanded=false, next=false, seq=0, size=mailPageSize(), memory, range;
+  const renderRange=history?null:bindRange(root,value=>{range=value;load('search');});
+  function restore(clear=false){
+    memory=filterMemory('activity-'+kind);
+    if(clear)memory.clear();
+    const saved=lookup||clear?{}:memory.read();
+    range=filterRange(saved.range,limit);
+    input.value=lookup||filterText(saved.query,254);
+    root.querySelector('[name=ip]').value=filterText(saved.ip,45);
+    const fields=root.querySelector('.kind-fields');
+    if(!fields)return;
+    fields.innerHTML=kind==='login'?choose(tr('协议','Protocol'),'protocol',[['',tr('全部','All')],...['IMAP','SMTP','POP3','Sieve','Webmail'].map(x=>[x,x])],''):activityDeliveryFields();
+    fields.querySelectorAll('select').forEach(f=>{
+      if([...f.options].some(o=>o.value===saved[f.name]))f.value=saved[f.name];
+    });
+  }
+  if(!history)restore();
   const toggleLabel=()=>expanded?tr('收起记录','Collapse'):tr('全部记录','All records');
   async function load(action) {
     if(action==='toggle'){
@@ -170,24 +185,21 @@ async function activityList(element,kind,email='',force=false) {
     if(action==='prev')page=Math.max(1,page-1);
     else if(action==='next'&&next)page++;
     else if(apply||action==='size'){
-      if(action==='delivery'||action==='login'){kind=action;input.value='';size=mailPageSize();}
-      if(action==='clear'){
-        input.value='';resetDates();root.querySelector('[name=ip]').value='';
+      if(action==='delivery'||action==='login'){
+        kind=action;lookup='';size=mailPageSize();tabMemory.write({kind});restore();
       }
+      if(action==='clear'){lookup='';restore(true);}
       latest=null;page=1;
     }
     const current=++seq;
     root.querySelectorAll('.segments button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.activity===kind));
-    const fields=root.querySelector('.kind-fields');
-    if(fields&&(fields.dataset.kind!==kind||action==='clear')){
-      fields.dataset.kind=kind;
-      fields.innerHTML=kind==='login'?choose(tr('协议','Protocol'),'protocol',[['',tr('全部','All')],...['IMAP','SMTP','POP3','Sieve','Webmail'].map(x=>[x,x])],''):activityDeliveryFields();
+    if(apply&&!history){
+      applied={query:input.value.trim()};
+      root.querySelectorAll('.log-fields select,[name=ip]').forEach(f=>{if(f.value)applied[f.name]=f.value.trim();});
+      if(lookup&&applied.query!==lookup)lookup='';
+      if(!lookup&&(action==='search'||action==='refresh'))memory.write({...applied,range});
     }
-    if(apply){
-      applied=new URLSearchParams({query:input?.value.trim()||'',email});
-      root.querySelectorAll('.log-fields [name]').forEach(f=>{if(f.value)applied.set(f.name,f.value);});
-    }
-    const params=new URLSearchParams(applied);
+    const params=new URLSearchParams({email,...applied,...renderRange?.(range)});
     params.set('page',String(page));params.set('size',String(size));
     results.setAttribute('aria-busy','true');
     const pager=results.querySelector('.mail-pager');
@@ -250,15 +262,15 @@ async function activityList(element,kind,email='',force=false) {
     }
     load('search');
   };
-  if(input)input.onkeydown=e=>{
+  root.querySelectorAll('input[type=search],[name=ip]').forEach(field=>field.onkeydown=e=>{
     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();load('search');}
-  };
+  });
   if(summary)element.reload=()=>load('sync');
   await load(force?'refresh':'initial');
 }
 
-async function activityPage(view,force=false) {
-  await activityList(view||$('#view'),'delivery','',force);
+async function activityPage(view,force=false,lookup='') {
+  await activityList(view||$('#view'),'delivery','',force,lookup);
 }
 async function activitySummary(element,force=false) {
   await activityList(element,'summary','',force);
