@@ -172,7 +172,7 @@ async function openMigration(target=''){
 function migrationProgress(form,job){
   const area=$('#migrationProgress'),site=pemSite.id;
   const active=()=>form.isConnected&&dialog.open&&site===pemSite.id;
-  const phases={target:tr('连接目标邮箱','Connecting to target'),source:tr('连接源邮箱','Connecting to source'),folders:tr('读取文件夹','Listing folders'),check:tr('检查目标邮箱是否为空','Checking that the target is empty'),scan:tr('检查源邮件','Scanning source mail'),copy:tr('正在复制','Copying')};
+  const phases={verify:tr('核对目标邮箱和检查点','Verifying destination and checkpoint'),target:tr('连接目标邮箱','Connecting to target'),source:tr('连接源邮箱','Connecting to source'),folders:tr('读取文件夹','Listing folders'),check:tr('检查目标邮箱是否为空','Checking that the target is empty'),scan:tr('检查源邮件','Scanning source mail'),copy:tr('正在复制','Copying')};
   const states={done:tr('迁移完成','Completed'),cancelled:tr('已停止','Stopped'),partial:tr('部分迁移失败','Partially completed'),failed:tr('迁移失败','Migration failed')};
   const reasons={nonempty:tr('目标邮箱已有邮件，请选择空邮箱。','Target contains mail. Choose an empty mailbox.'),unchecked:tr('无法确认目标邮箱为空，请检查读取权限。','Unable to verify that the target is empty. Check folder permissions.'),login:tr('登录失败，请核对密码、授权码和 IMAP 权限。','Check passwords, authorization code and IMAP permissions.'),network:tr('连接中断，请检查网络。','Connection interrupted. Check connectivity.'),tls:tr('证书验证失败，请检查 IMAP 主机和证书。','Check IMAP host and certificate.'),quota:tr('目标邮箱空间不足。','Target quota exceeded.'),message:tr('无法完整读取邮件。','Could not read full message.'),append:tr('目标邮箱拒绝写入，请检查邮件大小及配额。','Write rejected. Check message size and quota.'),folder:tr('文件夹读写失败。','Could not process folder.'),imap:tr('IMAP 操作失败，请检查服务和权限。','IMAP operation failed. Check service and permissions.')};
   let timer;
@@ -202,7 +202,9 @@ function migrationProgress(form,job){
     area.querySelector('[role=status]').textContent=label+(running&&d.folder?' · '+d.folder:'');
     if(known){bar.max=d.total||1;bar.value=d.copied||(!d.total&&d.state==='done'?1:0);}
     area.querySelector('small').textContent=(known?tr(`已复制 ${d.copied} / ${d.total} 封`,`Copied ${d.copied} / ${d.total}`):tr(`已检查 ${d.finished} / ${d.folders} 个目录`,`Scanned ${d.finished} / ${d.folders} folders`))+tr(` · 跳过 ${d.empty} 个空目录 · ${d.failed} 个错误`,` · ${d.empty} empty folders skipped · ${d.failed} errors`)+(running?tr('。关闭窗口后任务继续。','. Continues after closing.'):d.copied&&d.state!=='done'?tr('。已写入的邮件会保留，重新迁移仍需空邮箱。','. Copied messages are kept. A new transfer requires an empty target.'):'');
-    area.querySelector('.error').innerHTML=d.errors.map(e=>`<p>${esc(e.folder||phases[d.phase])} ${e.uid?'UID '+esc(e.uid):''} · ${reasons[e.code]}</p>`).join('');
+    if(!running&&known)area.querySelector('small').textContent=tr(`共 ${d.total} 封 · 成功 ${d.copied} · 失败 ${d.failedMessages} · 跳过 ${d.skipped} · 待处理 ${d.pending} · 跳过 ${d.empty} 个空目录`,`Total ${d.total} · Copied ${d.copied} · Failed ${d.failedMessages} · Skipped ${d.skipped} · Pending ${d.pending} · ${d.empty} empty folders skipped`);
+    area.querySelector('.error').innerHTML=d.errors.filter(e=>running||!e.token).map(e=>`<p>${esc(e.folder||phases[d.phase])} ${e.uid?'UID '+esc(e.uid):''} · ${esc(e.detail||reasons[e.code]||e.code)}</p>`).join('');
+    if(!running)migrationRecovery(form,d);
     if(running){action.disabled=d.stopping;action.onclick=()=>{action.disabled=true;refresh('cancel');};timer=setTimeout(refresh,650);}
     else{action.disabled=false;action.className='primary';action.textContent=tr('新建迁移','New transfer');action.onclick=()=>migrationForm();}
   }

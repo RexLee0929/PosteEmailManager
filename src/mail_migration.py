@@ -13,6 +13,8 @@ from flask import g, request
 
 import mail_access
 import mail_imap
+import migration_checkpoint as checkpoint
+import migration_diagnostics as diagnostics
 import sites
 import webmail
 from language import tr
@@ -42,19 +44,39 @@ class QuotaExceeded(Exception):
 class Job:
     def __init__(self, provider, source, target):
         self.site, self.owner, self.ip = g.site, g.owner, g.ip
-        self.server = g.server
+        self.server = getattr(g, 'server', '')
+        self.folders = []
+        self.inflight = None
+        self.mode, self.selected = 'start', None
         self.data = dict(id=secrets.token_hex(16), provider=provider, source=source, target=target,
                          state='running', phase='target', folder='', folders=0, finished=0,
                          copied=0, empty=0, total=0, failed=0, errors=[], stopping=False, items=[])
 
     def snapshot(self):
         with _guard:
-            return dict(self.data, items=[row.copy() for row in self.data['items']], errors=list(self.data['errors']))
+            d = self.data
+            failed = sum(bool(e.get('token')) for e in d['errors'])
+            pending = max(0, d['total'] - d['copied'] - failed)
+            errors = d['errors'][:10] if d['state'] == 'running' else d['errors']
+            return dict(d, items=[row.copy() for row in d['items']], errors=[describe(e) for e in errors],
+                        failedMessages=failed, pending=pending, skipped=0,
+                        recoverable=d['state'] in ('cancelled', 'partial', 'failed'))
 
-    def copied(self, row):
+    def resolve(self, index, uid):
+        d = self.data
+        d['errors'] = [e for e in d['errors'] if (e.get('index'), e['uid']) != (index, uid)]
+        d['failed'] = len(d['errors'])
+
+    def copied(self, index, uid, target_uid):
         with _guard:
-            row['copied'] += 1
+            folder = self.folders[index]
+            folder['chain'] = checkpoint.chain(folder['chain'], target_uid)
+            folder['cursor'] = max(folder['cursor'], int(uid))
+            self.data['items'][index]['copied'] += 1
             self.data['copied'] += 1
+            self.inflight = None
+            if self.data['errors']:
+                self.resolve(index, uid)
 
     def update(self, **fields):
         with _guard:
@@ -64,17 +86,53 @@ class Job:
         if self.data['stopping']:
             raise Cancelled()
 
-    def issue(self, code, uid=''):
+    def issue(self, code, uid='', **extra):
         with _guard:
+            if uid:
+                self.resolve(extra['index'], uid)
             self.data['failed'] += 1
-            if len(self.data['errors']) < 20:
-                self.data['errors'].append(dict(folder=self.data['folder'], code=code, uid=uid))
+            self.data['errors'].append(dict(folder=self.data['folder'], code=code, uid=uid, **extra))
+
+    def failure(self, src, index, uid, size, code, actual=None):
+        info = dict(size=size, token=secrets.token_hex(16), index=index)
+        if actual is not None:
+            info['actualSize'] = actual
+        if code not in ('network', 'uncertain'):
+            with suppress(Exception):
+                info.update(diagnostics.header(src, uid, size))
+        self.issue(code, uid, **info)
+        checkpoint.save(self)
 
     def audit(self, state):
         d = self.data
         with Session.begin() as db:
             log(db, self.ip, '邮箱迁移 · ' + state,
                 f"{d['source']} → {d['target']} · +{d['copied']} / ={d['empty']} / !{d['failed']}")
+
+
+def describe(error):
+    reasons = {
+        'literal': ('未返回唯一的邮件数据块。', 'Missing or ambiguous IMAP literal.'),
+        'UID': ('返回的 UID 与请求不符。', 'UID mismatch.'),
+        'offset': ('分段读取偏移量不符。', 'Unexpected partial FETCH offset.'),
+        'INTERNALDATE': ('缺少有效的收件时间。', 'Invalid or missing INTERNALDATE.'),
+        'size': ('实际字节数与服务器报告不符。', 'Byte count differs from RFC822.SIZE.'),
+        'message': ('源服务器拒绝读取或返回格式异常。', 'Source FETCH rejected or malformed.'),
+        'append': ('目标拒绝写入，请检查单封大小和写入权限。', 'APPEND rejected. Check size and permissions.'),
+        'quota': ('目标邮箱配额不足。', 'Destination quota exceeded.'),
+        'network': ('IMAP 连接中断，请恢复后重试。', 'IMAP connection interrupted.'),
+        'interrupted': ('进程中断，已载入加密检查点。', 'Process interrupted. Loaded the encrypted checkpoint.'),
+        'uncertain': ('写入结果待核对，恢复时将比对目标邮件内容。', 'Write unconfirmed. Resume to verify destination content.'),
+        'destination': ('目标目录或邮件 UID 已变化，已暂停以避免重复写入。', 'Destination changed. Stopped to prevent duplicates.'),
+        'sourceChanged': ('源目录 UIDVALIDITY 或原邮件集合已变化，无法安全续传。', 'Source UIDVALIDITY or original UID set changed.'),
+        'uidplus': ('目标服务器缺少 UIDPLUS，无法核对写入。', 'Destination lacks UIDPLUS.'),
+        'storage': ('无法保存迁移检查点，请检查数据目录。', 'Cannot save migration checkpoint.'),
+    }
+    result = error.copy()
+    result.pop('index', None)
+    if error['code'] in reasons:
+        result['detail'] = tr(*reasons[error['code']])
+    return result
 
 
 @contextmanager
@@ -244,8 +302,8 @@ def read_message(im, uid, size, job, output):
         offset += len(raw)
         if offset == size:
             return flags, date
-        if offset > size or not raw:
-            raise ValueError('partial message')
+        if not partial or offset > size or not raw:
+            raise ValueError('size')
 
 
 def append_file(im, name, flags, date, file):
@@ -259,67 +317,92 @@ def append_file(im, name, flags, date, file):
 
 
 def scan_plan(job, src, plan):
-    pending = []
-    for name, dest, exists in plan:
+    for name, dest, _ in plan:
         job.check()
         job.update(phase='scan', folder=mail_imap._decode_name(name, src.utf8_enabled))
         try:
-            count = folder_count(src, name)
+            count, validity = mail_imap._select(src, name)
         except (ValueError, IndexError, Problem):
-            job.issue('folder')
+            raise checkpoint.Changed('folder') from None
         else:
             if count:
                 row = dict(name=job.data['folder'], target=mail_imap._decode_name(dest, False), total=count, copied=0)
                 with _guard:
                     job.data['items'].append(row)
                     job.data['total'] += count
-                pending.append((name, dest, exists, row))
+                job.folders.append(dict(name=name.hex(), dest=dest.hex(), validity=validity, cursor=0, chain=''))
             else:
                 job.update(empty=job.data['empty'] + 1)
         job.update(finished=job.data['finished'] + 1)
-    return pending
+    checkpoint.save(job)
 
 
-def copy_folder(job, src, dst, name, dest, exists, row):
-    job.update(phase='copy', folder=row['name'])
-    count = folder_count(src, name)
-    if count != row['total']:
-        with _guard:
-            job.data['total'] += count - row['total']
-            row['total'] = count
-    if not count:
-        job.update(empty=job.data['empty'] + 1)
+def copy_folder(job, src, dst, index, existing):
+    row, folder = job.data['items'][index], job.folders[index]
+    failed = {e['uid']: e['token'] for e in job.data['errors'] if e.get('index') == index}
+    if row['copied'] == row['total'] or (job.mode == 'retry' and job.selected not in failed.values()):
         return
-    messages = message_sizes(src, count, job)
+    if job.mode == 'retryAll' and not failed:
+        return
+    job.update(phase='copy', folder=row['name'])
+    name, dest = bytes.fromhex(folder['name']), bytes.fromhex(folder['dest'])
+    count, validity = mail_imap._select(src, name)
+    if validity != folder['validity'] or count < row['total']:
+        raise checkpoint.Changed('sourceChanged')
+    messages = message_sizes(src, row['total'], job)
+    ids = sorted(messages, key=int)
+    fingerprint = hashlib.sha256(','.join(ids).encode()).hexdigest()
+    if folder.setdefault('fingerprint', fingerprint) != fingerprint:
+        raise checkpoint.Changed('sourceChanged')
     target = mail_imap._quote(dest)
     ready = False
-    job.update(phase='copy')
-    for uid, size in messages.items():
-        try:
-            with tempfile.SpooledTemporaryFile(max_size=_chunk) as file:
+    for uid in ids:
+        if job.mode == 'retry' and failed.get(uid) != job.selected:
+            continue
+        if uid not in failed and (int(uid) <= folder['cursor'] or job.mode == 'retryAll'):
+            continue
+        job.check()
+        size = messages[uid]
+        with tempfile.SpooledTemporaryFile(max_size=_chunk) as file:
+            try:
                 flags, date = read_message(src, uid, size, job, file)
-                job.check()
-                if not ready:
-                    if not job.data['copied']:
-                        exists = dest in require_empty(job, dst)
-                    elif exists:
-                        require_empty(job, dst, dest)
-                    job.update(phase='copy', folder=mail_imap._decode_name(name, False))
-                    if not exists:
-                        mail_imap._ok(dst.create(target))
-                        mail_imap._ok(dst.subscribe(target))
-                    ready = True
-                job.check()
+            except (imaplib.IMAP4.abort, OSError, EOFError):
+                job.failure(src, index, uid, size, 'network', file.tell())
+                raise
+            except (ValueError, IndexError, Problem, imaplib.IMAP4.error) as exc:
+                code = str(exc) if str(exc) in ('size', 'literal', 'UID', 'offset', 'INTERNALDATE') else 'message'
+                job.failure(src, index, uid, size, code, file.tell())
+                continue
+            job.check()
+            if not ready:
+                if not job.data['copied']:
+                    existing = require_empty(job, dst)
+                    job.update(phase='copy', folder=row['name'])
+                if dest not in existing:
+                    mail_imap._ok(dst.create(target))
+                    mail_imap._ok(dst.subscribe(target))
+                    existing[dest] = b''
+                before, epoch = mail_imap._select(dst, dest)
+                if before != row['copied'] or before and epoch != folder['targetValidity']:
+                    raise checkpoint.Changed('destination')
+                folder['targetValidity'] = epoch
+                ready = True
+            job.check()
+            job.inflight = dict(index=index, uid=uid, size=size, hash=checkpoint.file_hash(file))
+            checkpoint.save(job)
+            try:
                 status, response = append_file(dst, target, flags, date, file)
-                if status != 'OK':
-                    if 'QUOTA' in str(response).upper():
-                        job.issue('quota', uid)
-                        raise QuotaExceeded()
-                    job.issue('append', uid)
+                if status == 'OK':
+                    job.copied(index, uid, checkpoint.accepted(dst, folder))
                     continue
-                job.copied(row)
-        except (ValueError, IndexError, Problem):
-            job.issue('message', uid)
+            except (imaplib.IMAP4.error, OSError, EOFError, checkpoint.Changed):
+                job.failure(src, index, uid, size, 'uncertain')
+                raise
+            job.inflight = None
+            quota = 'QUOTA' in str(response).upper()
+            job.failure(src, index, uid, size, 'quota' if quota else 'append')
+            if quota:
+                raise QuotaExceeded()
 
 
 def run(app, job, config, source_password, target_password):
@@ -332,22 +415,32 @@ def run(app, job, config, source_password, target_password):
             source = netease if d['provider'] == '163' else local_mail
             with local_mail(d['target'], target_password) as dst:
                 job.check()
-                existing = require_empty(job, dst)
+                if b'UIDPLUS' not in b' '.join(mail_imap._ok(dst.capability())).upper().split():
+                    raise checkpoint.Changed('uidplus')
+                planned = bool(job.folders) and d['finished'] == d['folders']
+                if planned:
+                    job.update(phase='verify')
+                    existing = folder_list(dst)
+                    checkpoint.reconcile(job, dst, existing, read_message, _chunk)
+                else:
+                    existing = require_empty(job, dst)
                 job.update(phase='source')
                 with source(d['source'], source_password) as src:
-                    job.update(phase='folders')
-                    plan = list(folder_plan(src, dst, existing))
-                    job.update(folders=len(plan))
-                    for item in scan_plan(job, src, plan):
+                    if not planned:
+                        job.update(phase='folders', items=[], total=0, finished=0, empty=0)
+                        job.folders = []
+                        plan = list(folder_plan(src, dst, existing))
+                        job.update(folders=len(plan))
+                        scan_plan(job, src, plan)
+                    for index in range(len(job.folders)):
                         job.check()
-                        try:
-                            copy_folder(job, src, dst, *item)
-                        except QuotaExceeded:
-                            return
-                        except (ValueError, IndexError, Problem):
-                            job.issue('folder')
-                    state = 'partial' if d['failed'] else 'done'
-        except TargetCheckFailed as exc:
+                        copy_folder(job, src, dst, index, existing)
+                    state = 'partial' if d['failed'] or d['copied'] < d['total'] else 'done'
+        except QuotaExceeded:
+            pass
+        except (ValueError, IndexError):
+            job.issue('destination' if job.data['phase'] == 'verify' else 'folder')
+        except (checkpoint.Changed, TargetCheckFailed) as exc:
             job.issue(str(exc))
         except Cancelled:
             state = 'cancelled'
@@ -368,7 +461,37 @@ def run(app, job, config, source_password, target_password):
                     sites.active[job.site] -= 1
                     if not sites.active[job.site]:
                         del sites.active[job.site]
-                    job.update(state=state)
+                    job.update(state=state, stopping=False)
+                    try:
+                        checkpoint.save(job)
+                    except OSError:
+                        job.issue('storage')
+
+
+def current(key):
+    job = _jobs.get(key)
+    if not job:
+        job = checkpoint.restore(key, Job)
+        if job:
+            _jobs[key] = job
+    return job
+
+
+def inspect_failure(job, error, password, action):
+    folder = job.folders[error['index']]
+    source = netease if job.data['provider'] == '163' else local_mail
+    try:
+        with source(job.data['source'], password) as src:
+            mail_imap._select(src, bytes.fromhex(folder['name']), folder['validity'])
+            args = src, error['uid'], error['size']
+            if action == 'eml':
+                return diagnostics.inspect_message(*args, download=True)
+            message = diagnostics.header(*args) if action == 'header' else diagnostics.inspect_message(*args)
+            return dict(message=message)
+    except (ValueError, IndexError, OSError, EOFError, imaplib.IMAP4.error, Problem) as exc:
+        if str(exc) == 'literal size':
+            raise Problem(tr('内容为空或超过读取限制（邮件 20 MiB，邮件头 256 KiB）。', 'Empty or oversized response (20 MiB mail, 256 KiB headers).')) from None
+        raise Problem(tr('读取失败，请检查源邮箱凭据、目录和 UID 是否仍有效。', 'Check source credentials, folder and UID.'), 422) from None
 
 
 def register(app, poste, field, fresh, lock):
@@ -379,7 +502,7 @@ def register(app, poste, field, fresh, lock):
         key = g.site, server, g.owner
         if request.method == 'GET':
             with _guard:
-                job = _jobs.get(key)
+                job = current(key)
                 return dict(job=job.snapshot() if job else None)
         action = field('action')
         if action == 'cancel':
@@ -391,11 +514,27 @@ def register(app, poste, field, fresh, lock):
                     job.update(stopping=True)
                 return dict(job=job.snapshot())
         fresh()
-        provider = field('provider')
-        if action not in ('start', 'source', 'target') or provider not in ('163', 'poste'):
-            raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
-        source = address(field('source')) if action != 'target' else ''
-        target = address(field('target')) if action != 'source' else ''
+        inspect = action in ('header', 'preview', 'eml')
+        recover = action in ('retry', 'retryAll', 'resume')
+        job = error = None
+        if inspect or recover:
+            with _guard:
+                job = current(key)
+                if not job or job.data['id'] != field('id') or job.data['state'] in ('running', 'done'):
+                    raise Problem(tr('迁移任务已变更。', 'Migration changed.'), 409)
+                provider, source = job.data['provider'], job.data['source']
+                target = '' if inspect else job.data['target']
+                if inspect or action == 'retry':
+                    token = field('token')
+                    error = next((e for e in job.data['errors'] if token and e.get('token') == token), None)
+                    if not error:
+                        raise Problem(tr('未找到该失败邮件。', 'Failed message not found.'), 404)
+        else:
+            provider = field('provider')
+            if action not in ('start', 'source', 'target') or provider not in ('163', 'poste'):
+                raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
+            source = address(field('source')) if action != 'target' else ''
+            target = address(field('target')) if action != 'source' else ''
         if source == target:
             raise Problem(tr('请选择不同的源邮箱和目标邮箱。', 'Choose distinct source and target mailboxes.'))
         if source and provider == '163' and not source.endswith('@163.com'):
@@ -416,24 +555,33 @@ def register(app, poste, field, fresh, lock):
         if action == 'source' and provider == '163':
             return probe(source, src_pwd, True)
         with lock:
-            if action == 'start':
+            if action == 'start' or recover:
                 with _guard:
+                    if recover and (_jobs.get(key) is not job or job.data['id'] != field('id')):
+                        raise Problem(tr('迁移任务已变更。', 'Migration changed.'), 409)
                     running = [task for task in _jobs.values() if task.data['state'] == 'running']
                     if len(running) >= 3 or any(task.site == g.site for task in running):
                         raise Problem(tr('已有迁移任务运行中，请稍后重试。', 'A migration is running. Try again later.'), 409)
             webmail.connection_settings()
             if target and not dst_pwd:
                 dst_pwd = mail_access.credential(client, target, create=True)
-            if action == 'start':
-                return start_job(app, key, provider, source, target, src_pwd, dst_pwd)
+            if action == 'start' or recover:
+                return start_job(app, key, job or Job(provider, source, target), action,
+                                 error['token'] if error else None, src_pwd, dst_pwd)
+        if inspect:
+            return inspect_failure(job, error, src_pwd, action)
         return probe(source or target, src_pwd if source else dst_pwd, False)
 
 
-def start_job(app, key, provider, source, target, *passwords):
+def start_job(app, key, job, action, token, *passwords):
     with sites.gate, _guard:
         config = {k: getattr(g, k) for k in ('server', 'imap_policy', 'imap_host', 'imap_port', 'imap_security')}
-        job = Job(provider, source, target)
-        job.audit('start')
+        job.mode, job.selected, job.ip = action, token, g.ip
+        errors = [e for e in job.data['errors'] if e.get('token')]
+        job.update(id=secrets.token_hex(16), state='running', phase='target', folder='', stopping=False,
+                   errors=errors, failed=len(errors))
+        job.audit(action)
+        checkpoint.save(job)
         sites.active[g.site] += 1
         try:
             Thread(target=run, args=(app, job, config, *passwords), daemon=True, name='pem-migration').start()
