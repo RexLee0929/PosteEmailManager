@@ -598,7 +598,7 @@
       const title=mode?actions[mode][0]:caption;
       const options=mode?item('back',[tr('返回','Back'),'arrow'])+Object.entries(folders).filter(([key])=>key!==folder).map(([key,value])=>item(key,value)).join(''):
         Object.entries(actions).map(([key,value])=>item(key,value)).join('');
-      menu.innerHTML=`<small>${esc(title)}</small>${options}`;menu.setAttribute('aria-label',title);
+      menu.innerHTML=`<div class="option-scroll"><small>${esc(title)}</small>${options}</div>`;menu.setAttribute('aria-label',title);
       menu.hidden=false;menu.scrollTop=0;
       const view=window.visualViewport,left=view?.offsetLeft||0,top=view?.offsetTop||0;
       const width=view?.width||document.documentElement.clientWidth,height=view?.height||innerHeight;

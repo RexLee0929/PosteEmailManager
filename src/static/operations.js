@@ -260,7 +260,7 @@ function bindGenerator(form,generate){
   const blocks=form.querySelectorAll('[data-config]');
   const update=()=>{
     const data=Object.fromEntries(new FormData(form));
-    const result=form.checkValidity()&&generate(data);
+    const result=!form.matches(':invalid')&&generate(data);
     blocks.forEach(block=>{
       block.textContent=result?result[block.dataset.config]:tr('请核对上方参数。','Check the fields above.');
       block.parentElement.querySelector('button').disabled=!result;

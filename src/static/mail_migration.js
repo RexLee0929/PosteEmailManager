@@ -16,7 +16,7 @@ function migrationSide(id,address,progress){
   const probe=source?tr('查询邮箱数据','Inspect mailbox'):tr('验证登录状态','Verify sign-in');
   return `<section class="mf-${id}"><h3>${title}</h3>${progress?`<strong>${esc(address)}</strong>`:`
     <div class="mf-address"><input type="email" name="${id}" aria-label="${title}" value="${esc(address)}" placeholder="${tr('输入邮箱地址','Enter an email address')}" autocomplete="off" required maxlength="254" spellcheck="false" autocapitalize="none">
-      <div class="mf-suggest" id="${id}Matches" role="listbox" aria-label="${tr('匹配的邮箱','Matching addresses')}" hidden></div></div>
+      <div class="mf-suggest" hidden><div class="option-scroll" id="${id}Matches" role="listbox" aria-label="${tr('匹配的邮箱','Matching addresses')}"></div></div></div>
     <label><span>${source?tr('源邮箱密码或应用密码','Source password or app password'):tr('目标邮箱密码（可选）','Target password (optional)')}</span>
       <input type="password" name="${id}Password" autocomplete="off" maxlength="1024" ${source?'required':`placeholder="${tr('留空使用 WebMail 应用密码','Blank uses WebMail app password')}"`}></label>
     <button type="button" data-probe="${id}">${icon(source?'search':'key')}${probe}</button>
@@ -96,11 +96,11 @@ function migrationForm(target='',job=null){
 }
 
 function migrationSuggest(form,email,active){
-  const list=email.nextElementSibling;
+  const menu=email.nextElementSibling,list=menu.firstElementChild;
   let timer,seq=0,index=-1;
   email.setAttribute('role','combobox');email.setAttribute('aria-autocomplete','list');email.setAttribute('aria-controls',list.id);
   function close(){
-    clearTimeout(timer);seq++;index=-1;list.hidden=true;list.replaceChildren();
+    clearTimeout(timer);seq++;index=-1;menu.hidden=true;list.replaceChildren();
     email.setAttribute('aria-expanded','false');email.removeAttribute('aria-activedescendant');
   }
   function pick(item){
@@ -117,7 +117,7 @@ function migrationSuggest(form,email,active){
         const matches=data.results.filter(b=>b.address.toLowerCase().includes(query)&&!b.disabled&&!b.redirect_only&&(!b.super_admin||b.address===state.admin));
         if(!matches.length)return;
         list.innerHTML=matches.map((b,i)=>`<div role="option" id="${list.id}-${i}" aria-selected="false">${esc(b.address)}</div>`).join('');
-        list.hidden=false;email.setAttribute('aria-expanded','true');
+        menu.hidden=false;email.setAttribute('aria-expanded','true');
       }catch{if(request===seq)close();}
     },200);
   };
@@ -125,7 +125,7 @@ function migrationSuggest(form,email,active){
   list.onclick=e=>{const item=e.target.closest('[role=option]');if(item)pick(item);};
   email.onblur=close;
   email.onkeydown=e=>{
-    if(list.hidden||e.isComposing)return;
+    if(menu.hidden||e.isComposing)return;
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return;}
     if(e.key==='Enter'&&index>=0){e.preventDefault();pick(list.children[index]);return;}
     if(!['ArrowUp','ArrowDown'].includes(e.key))return;

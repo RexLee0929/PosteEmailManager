@@ -44,7 +44,7 @@ function positionChoices() {
   popup.top=r.top;popup.left=r.left;
   menu.style.width=w+'px';
   menu.style.left=Math.max(x+6,Math.min(r.left,x+width-w-6))+'px';
-  const up=below<Math.min(320,menu.scrollHeight+2)&&above>below;
+  const up=below<Math.min(320,menu.firstElementChild.scrollHeight+16)&&above>below;
   menu.style.maxHeight=Math.max(0,Math.min(320,height-12,Math.max(48,up?above:below)))+'px';
   const h=menu.getBoundingClientRect().height;
   menu.style.top=Math.max(y+6,Math.min(up?r.top-h-5:r.bottom+5,y+height-h-6))+'px';
@@ -72,7 +72,8 @@ function openChoices(select,trigger) {
   const old=popup?.trigger; closeChoices(); if(old===trigger) return;
   const menu=document.createElement('div'); menu.className='options'; menu.setAttribute('role','listbox');
   menu.setAttribute('aria-label',trigger.getAttribute('aria-label'));
-  menu.innerHTML=Array.from(select.options,(o,i)=>o.hidden?'':`<button type="button" tabindex="-1" role="option" data-index="${i}" aria-selected="${o.selected}" ${o.matches(':disabled')?'disabled':''}>${esc(o.label)}</button>`).join('');
+  const scroll=document.createElement('div');scroll.className='option-scroll';menu.append(scroll);
+  scroll.innerHTML=Array.from(select.options,(o,i)=>o.hidden?'':`<button type="button" tabindex="-1" role="option" data-index="${i}" aria-selected="${o.selected}" ${o.matches(':disabled')?'disabled':''}>${esc(o.label)}</button>`).join('');
   (trigger.closest('dialog')||document.body).append(menu);
   const items=Array.from(menu.querySelectorAll('button:enabled'));
   if(!items.length){menu.remove();return;}
@@ -84,8 +85,8 @@ function openChoices(select,trigger) {
     if(!b)return;
     b.focus({preventScroll:true});
     const top=b.offsetTop,bottom=top+b.offsetHeight;
-    if(top<menu.scrollTop||b.offsetHeight>menu.clientHeight) menu.scrollTop=top;
-    else if(bottom>menu.scrollTop+menu.clientHeight) menu.scrollTop=bottom-menu.clientHeight;
+    if(top<scroll.scrollTop||b.offsetHeight>scroll.clientHeight) scroll.scrollTop=top;
+    else if(bottom>scroll.scrollTop+scroll.clientHeight) scroll.scrollTop=bottom-scroll.clientHeight;
   };
   focus(items.find(b=>b.getAttribute('aria-selected')==='true')||items[0]);
   menu.onclick=e=>{
@@ -134,7 +135,7 @@ enhanceChoices();
 document.addEventListener('reset',e=>queueMicrotask(()=>e.target.querySelectorAll('select').forEach(labelChoice)));
 document.addEventListener('pointerdown',e=>{if(popup&&!popup.menu.contains(e.target)&&!popup.trigger.contains(e.target))closeChoices();},true);
 document.addEventListener('scroll',e=>{
-  if(!popup||e.target===popup.menu)return;
+  if(!popup||popup.menu.contains(e.target))return;
   const r=popup.trigger.getBoundingClientRect();
   if(r.top!==popup.top||r.left!==popup.left)closeChoices();
 },true);
@@ -277,7 +278,7 @@ function boxSortHeader(key){
   const asc=filters.sort===key,desc=filters.sort==='-'+key;
   const sort=asc?'ascending':desc?'descending':'';
   const action=asc?tr('降序排列','Sort descending'):tr('升序排列','Sort ascending');
-  return `<th scope="col"${sort?` aria-sort="${sort}"`:''}><button type="button" class="box-sort" data-do="sortBoxes" data-sort="${key}" title="${action}">${boxSortFields[key]}<span aria-hidden="true">${asc?'↑':desc?'↓':'↕'}</span></button></th>`;
+  return `<th scope="col"${sort?` aria-sort="${sort}"`:''}><button type="button" class="box-sort" data-do="sortBoxes" data-sort="${key}" title="${action}">${boxSortFields[key]}${sort?`<span aria-hidden="true">${asc?'↑':'↓'}</span>`:''}</button></th>`;
 }
 function boxAddress(email){
   const label=tr('复制邮箱地址','Copy email address');

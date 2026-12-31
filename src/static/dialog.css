@@ -3,3 +3,11 @@ dialog:has(>.dialog-scroll){padding:0;overflow:clip}
 dialog[open]:has(>.dialog-scroll){display:flex;flex-direction:column}
 .dialog-scroll{flex:1 1 auto;min-height:0;min-width:0;margin:.35rem .5rem;padding:var(--dialog-padding,1rem);overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;scrollbar-gutter:stable}
 .dialog-scroll:focus-visible{outline-offset:-2px}
+
+:is(.options,.mf-suggest,#wmContext):not([hidden]){display:flex;flex-direction:column;overflow:clip;scrollbar-gutter:auto;padding:.4rem}
+.option-scroll{position:relative;min-height:0;min-width:0;overflow:hidden auto;overflow-wrap:anywhere;overscroll-behavior:contain;overflow-anchor:none}
+#wmContext .option-scroll{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
+:where(.option-scroll,.dialog-scroll,.batch-dialog-body,.batch-options,.mail-list,.mf-items,textarea,pre,.mr-compose fieldset,.mr-rich,.mr-preview,.mr-status,.ms-body,.ms-error,#wmRail,#wmScroll,#reader,#mailSettings){scrollbar-width:thin;scrollbar-color:#86aba2 transparent}
+.mr-read pre{clip-path:inset(0 round .65rem)}
+#pemFieldError{position:fixed;z-index:1000;box-sizing:border-box;width:max-content;inline-size:fit-content;inset:auto;margin:0;padding:.58rem .8rem;background:#fff5f2;color:#923321;border:1px solid #eec1b6;border-radius:.65rem;box-shadow:0 .35rem 1rem #5022181a;font:500 .88rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere;pointer-events:none;text-align:start}
+[aria-errormessage="pemFieldError"]{outline:2px solid #b3422e!important;outline-offset:2px}

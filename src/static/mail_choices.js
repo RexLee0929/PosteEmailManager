@@ -38,7 +38,7 @@
     if (w <= 0 || above >= height || below >= height || r.right <= x || r.left >= x + width) return close();
     menu.style.width = w + 'px';
     menu.style.left = Math.max(x + 6, Math.min(r.left, x + width - w - 6)) + 'px';
-    const up = below < Math.min(320, menu.scrollHeight + 2) && above > below;
+    const up = below < Math.min(320, menu.firstElementChild.scrollHeight + 16) && above > below;
     menu.style.maxHeight = Math.max(0, Math.min(320, height - 12, Math.max(48, up ? above : below))) + 'px';
     const h = menu.getBoundingClientRect().height;
     menu.style.top = Math.max(y + 6, Math.min(up ? r.top - h - 5 : r.bottom + 5, y + height - h - 6)) + 'px';
@@ -54,6 +54,9 @@
     menu.id = 'wmChoiceOptions';
     menu.setAttribute('role', 'listbox');
     menu.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+    const scroll = document.createElement('div');
+    scroll.className = 'option-scroll';
+    menu.append(scroll);
     for (const option of select.options) {
       if (option.hidden) continue;
       const item = document.createElement('button');
@@ -64,7 +67,7 @@
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', option.selected);
       item.textContent = option.label;
-      menu.append(item);
+      scroll.append(item);
     }
     const items = Array.from(menu.querySelectorAll('button:enabled'));
     if (!items.length) return;
@@ -78,8 +81,8 @@
     function focus(item) {
       item.focus({preventScroll: true});
       const top = item.offsetTop, bottom = top + item.offsetHeight;
-      if (top < menu.scrollTop || item.offsetHeight > menu.clientHeight) menu.scrollTop = top;
-      else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+      if (top < scroll.scrollTop || item.offsetHeight > scroll.clientHeight) scroll.scrollTop = top;
+      else if (bottom > scroll.scrollTop + scroll.clientHeight) scroll.scrollTop = bottom - scroll.clientHeight;
     }
     focus(items.find(item => item.getAttribute('aria-selected') === 'true') || items[0]);
     menu.onclick = event => {
