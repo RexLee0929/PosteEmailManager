@@ -15,7 +15,3 @@
 .mfr-preview>div{max-height:min(24rem,45dvh);overflow:auto;padding:.45rem .7rem;white-space:pre-wrap;line-height:1.6;scrollbar-width:thin;scrollbar-color:#86aba2 transparent}
 .mfr-preview p{border-top:1px solid var(--line);padding-top:.6rem}
 @media(max-width:540px){.mfr-actions button{flex:1 1 8rem}.mf-recovery details{padding:.6rem}.mf-recovery dl{grid-template-columns:minmax(0,1fr);gap:.2rem}.mf-recovery dd{margin-bottom:.4rem}}
-[data-lookup]{margin-top:.6rem;font-size:.87rem;min-width:0}
-[data-lookup] summary{cursor:pointer;color:var(--green);font-weight:600}
-[data-lookup] :is(label,[role=status],button){margin-top:.45rem}
-[data-lookup] [role=status]{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}

@@ -338,6 +338,22 @@ def scan_plan(job, src, plan):
     checkpoint.save(job)
 
 
+def read_for_copy(src, uid, size, job, file):
+    try:
+        return read_message(src, uid, size, job, file)
+    except ValueError as exc:
+        if str(exc) not in ('size', 'offset', 'literal', 'INTERNALDATE'):
+            raise
+        actual = file.tell()
+        file.seek(0)
+        file.truncate()
+        try:
+            return diagnostics.compatible_message(src, uid, size, job, file)
+        except ValueError:
+            file.seek(actual)
+            raise exc from None
+
+
 def copy_folder(job, src, dst, index, existing):
     row, folder = job.data['items'][index], job.folders[index]
     failed = {e['uid']: e['token'] for e in job.data['errors'] if e.get('index') == index}
@@ -367,7 +383,7 @@ def copy_folder(job, src, dst, index, existing):
         size = messages[uid]
         with tempfile.SpooledTemporaryFile(max_size=_chunk) as file:
             try:
-                flags, date = read_message(src, uid, size, job, file)
+                flags, date = read_for_copy(src, uid, size, job, file)
             except (imaplib.IMAP4.abort, OSError, EOFError):
                 job.failure(src, index, uid, size, 'network', file.tell())
                 raise
@@ -390,7 +406,7 @@ def copy_folder(job, src, dst, index, existing):
                 folder['targetValidity'] = epoch
                 ready = True
             job.check()
-            job.inflight = dict(index=index, uid=uid, size=size, hash=checkpoint.file_hash(file))
+            job.inflight = dict(index=index, uid=uid, size=file.tell(), hash=checkpoint.file_hash(file))
             checkpoint.save(job)
             try:
                 status, response = append_file(dst, target, flags, date, file)
@@ -533,10 +549,10 @@ def register(app, poste, field, fresh, lock):
                         raise Problem(tr('未找到该失败邮件。', 'Failed message not found.'), 404)
         else:
             provider = field('provider')
-            if action not in ('start', 'source', 'target', 'lookup') or provider not in ('163', 'poste'):
+            if action not in ('start', 'source', 'target', 'lookup', 'diagnose') or provider not in ('163', 'poste'):
                 raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
             source = address(field('source')) if action != 'target' else ''
-            target = address(field('target')) if action not in ('source', 'lookup') else ''
+            target = address(field('target')) if action not in ('source', 'lookup', 'diagnose') else ''
         if source == target:
             raise Problem(tr('请选择不同的源邮箱和目标邮箱。', 'Choose distinct source and target mailboxes.'))
         if source and provider == '163' and not source.endswith('@163.com'):
@@ -570,8 +586,10 @@ def register(app, poste, field, fresh, lock):
             if action == 'start' or recover:
                 return start_job(app, key, job or Job(provider, source, target), action,
                                  error['token'] if error else None, src_pwd, dst_pwd)
-        if action == 'lookup':
+        if action in ('lookup', 'diagnose'):
             uids = list(dict.fromkeys(re.split(r'[\s,，]+', field('uids'))))
+            if action == 'diagnose' and len(uids) > 5:
+                raise Problem(tr('每批最多诊断 5 封邮件。', 'Diagnose up to five messages per batch.'))
             if not 1 <= len(uids) <= 20 or not all(re.fullmatch('[1-9][0-9]{0,9}', u) and mail_imap._uid(int(u)) for u in uids):
                 raise Problem(tr('请填写 1 至 20 个有效 UID。', 'Enter 1–20 valid UIDs.'))
             connect = netease if provider == '163' else local_mail
@@ -581,7 +599,14 @@ def register(app, poste, field, fresh, lock):
                     if len(matches) != 1:
                         raise ValueError('folder')
                     mail_imap._select(src, matches[0])
-                    return dict(messages=diagnostics.lookup(src, uids))
+                    messages = diagnostics.lookup(src, uids)
+                    if action == 'diagnose':
+                        for message in messages:
+                            if message.get('size'):
+                                report = diagnostics.diagnose(src, message['uid'], message['size'])
+                                message.pop('unavailable', None)
+                                message.update({k: v for k, v in report.items() if v != '' or k not in message})
+                    return dict(messages=messages)
             except (OSError, EOFError, ValueError, IndexError, imaplib.IMAP4.error, Problem):
                 raise Problem(tr('请重新验证源邮箱并检查目录。', 'Verify the source and folder again.'), 422) from None
         if inspect:

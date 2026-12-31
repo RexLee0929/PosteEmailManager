@@ -87,23 +87,3 @@ function migrationRecovery(form,d){
     finally{delete root.dataset.busy;locked.forEach(el=>el.disabled=false);}
   };
 }
-
-function attachMigrationLookup(area,fields,items){
-  const panel=document.createElement('details');panel.dataset.lookup='';
-  panel.innerHTML=`<summary>${tr('按 UID 查询邮件头','Look up headers by UID')}</summary>
-    <label>${tr('源文件夹','Source folder')}<select>${items.map(({name})=>`<option ${name==='INBOX'?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
-    <label>UID<input inputmode="text" maxlength="320" placeholder="${tr('最多 20 个，用逗号或空格分隔','Up to 20, separated by commas or spaces')}"></label>
-    <button type="button">${tr('查询邮件头','Read headers')}</button><div role="status"></div>`;
-  area.append(panel);enhanceChoices();
-  const button=panel.querySelector('button[type=button]:not(.choice)'),input=panel.querySelector('input'),status=panel.querySelector('[role=status]');
-  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();button.click();}};
-  button.onclick=async()=>{
-    const folder=panel.querySelector('select').value,uids=input.value.trim();
-    if(!uids){input.focus();status.textContent=tr('请输入邮件 UID。','Enter a UID.');return;}
-    button.disabled=true;status.textContent=tr('查询中…','Reading…');
-    try{
-      const {messages}=await api(migrationPath,{action:'lookup',provider:fields.provider.value,source:fields.source.value,sourcePassword:fields.sourcePassword.value,folder,uids});
-      status.textContent=messages.map(m=>`${folder} · UID ${m.uid}\n`+(m.unavailable?tr('未找到或邮件头不可读。','Not found or headers unavailable.'):[m.subject,tr('发件人：','From: ')+m.sender,tr('收件人：','To: ')+m.recipient,m.date,`${m.size??'—'} B`,m.messageId].join('\n'))).join('\n\n');
-    }catch(e){status.textContent=errorText(e);}finally{button.disabled=false;}
-  };
-}

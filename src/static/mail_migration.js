@@ -39,6 +39,7 @@ function migrationForm(target='',job=null){
         <small>${tr('只读复制 IMAP 可见邮件、附件、日期和常用标记，跳过空目录。迁移期间请暂停向目标邮箱投递邮件。','Copies IMAP-visible mail, attachments, dates and common flags. Skips empty folders. Pause delivery to the destination during transfer.')}</small>`}</div>
     </div></form>`);
   const form=$('#migration'),fields=form.elements,site=pemSite.id;
+  migrationPages(form,job);
   if(job){
     form.querySelector('[data-source]').setAttribute('aria-pressed','true');
     migrationProgress(form,job);return;
@@ -47,7 +48,7 @@ function migrationForm(target='',job=null){
   function reset(id){
     const area=$('#'+id+'Counts');
     area.querySelector('b').textContent='—';area.querySelector('.mf-result').textContent='';
-    area.querySelector('.mf-items').replaceChildren();area.querySelector('[data-lookup]')?.remove();delete area.dataset.error;
+    area.querySelector('.mf-items').replaceChildren();delete area.dataset.error;
     form.dataset.phase=form.querySelector('[data-error=true]')?'failed':'ready';
     form.querySelector('.mf-bridge span').textContent=start;dialog.querySelector('.feedback').textContent='';
   }
@@ -86,7 +87,6 @@ function migrationForm(target='',job=null){
       area.querySelector('b').textContent=data.complete?data.total:'≥ '+data.total;
       data.items.sort((a,b)=>(b.total??Infinity)-(a.total??Infinity));
       migrationItems(area,data.items.map(row=>[row.name,row.total??tr('无法读取','Unreadable')]));
-      if(source)attachMigrationLookup(area,fields,data.items);
       if(!data.complete||(!source&&data.total))area.dataset.error='true';
     }catch(e){if(active()){area.dataset.error='true';result.textContent=errorText(e);}}
     finally{

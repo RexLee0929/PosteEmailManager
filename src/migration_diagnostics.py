@@ -6,6 +6,7 @@ from flask import Response
 
 import mail_content
 import mail_imap
+from language import tr
 from poste import Problem
 
 
@@ -91,3 +92,131 @@ def lookup(im, uids):
         fields.update(uid=uid, size=sizes.get(uid))
         results.append(fields)
     return results
+
+
+def _literal(im, uid, section, offset=None, count=0):
+    partial = '' if offset is None else f'<{offset}.{count}>'
+    attrs = 'UID FLAGS INTERNALDATE' if not section and offset is None else 'UID'
+    query = f'({attrs} BODY.PEEK[{section}]{partial})'
+    rows = list(mail_imap._fetch(im, [int(uid)], query))
+    if len(rows) != 1:
+        raise ValueError('FETCH')
+    _, meta, literals = rows[0]
+    origin = b'' if offset is None else f'<{offset}>'.encode()
+    pattern = rb'BODY\[' + section.encode() + rb'\]' + origin + rb' \{(\d+)\}'
+    lengths = re.findall(pattern, meta, re.I)
+    if (re.findall(rb'(?:\(| )UID (\d+)\b', meta, re.I) != [uid.encode()]
+            or len(literals) != 1 or not isinstance(literals[0], bytes)
+            or lengths != [str(len(literals[0])).encode()]
+            or len(literals[0]) > (count or mail_content.MAX_MESSAGE)):
+        raise ValueError('literal')
+    return literals[0], meta
+
+
+def _segments(im, uid, chunk, check):
+    data = bytearray()
+    for _ in range(mail_content.MAX_MESSAGE // chunk + 1):
+        check()
+        try:
+            block, _ = _literal(im, uid, '', len(data), chunk)
+        except (ValueError, Problem, IndexError):
+            return None
+        if len(data) + len(block) > mail_content.MAX_MESSAGE:
+            return None
+        data.extend(block)
+        if len(block) < chunk:
+            return data
+    return None
+
+
+def _verify(im, uid, size, check):
+    checks = []
+    result = dict(subject='', sender='', recipient='', date='', messageId='', size=size,
+                  actualSize=0, text='', attachments=[], checks=checks, compatible=False,
+                  reason=tr('无法确认邮件完整性', 'Message integrity could not be confirmed'))
+
+    def record(name, ok, length=0, detail=''):
+        checks.append(dict(name=name, ok=bool(ok), size=length, detail=detail or (
+            tr('通过', 'Passed') if ok else tr('读取失败或数据不一致', 'Read failed or inconsistent data'))))
+
+    if not re.fullmatch(r'[1-9]\d{0,9}', uid, re.ASCII) or not mail_imap._uid(int(uid)) or not 0 < size <= mail_content.MAX_MESSAGE:
+        record(tr('读取限制', 'Read limits'), False, size, tr('UID 或邮件大小超出范围', 'UID or size out of range'))
+        return result, None
+
+    def read(section):
+        check()
+        try:
+            return _literal(im, uid, section)
+        except (ValueError, Problem, IndexError):
+            return None, b''
+
+    raw, meta = read('')
+    length = result['actualSize'] = len(raw or b'')
+    record(tr('标准 BODY.PEEK[]', 'Standard BODY.PEEK[]'), raw, length)
+    for chunk in (256 * 1024, 1024 * 1024):
+        data = _segments(im, uid, chunk, check)
+        record(tr('分段读取', 'Partial read') + f' {chunk // 1024} KiB',
+               raw and data == raw, len(data or b''))
+        del data
+    headers, _ = read('HEADER')
+    body, _ = read('TEXT')
+    split = re.search(br'\r?\n\r?\n', (raw or b'')[:_HEADER_LIMIT + 4])
+    record(tr('独立 HEADER', 'Independent HEADER'), split and headers == raw[:split.end()], len(headers or b''))
+    record(tr('独立 TEXT', 'Independent TEXT'), split and body == raw[split.end():], len(body or b''))
+    del body
+    stamps = re.findall(rb'INTERNALDATE ("[ 0-9]\d-[a-z]{3}-\d{4} \d\d:\d\d:\d\d [+-](?:[01]\d|2[0-3])[0-5]\d")', meta, re.I)
+    date = stamps[0].decode() if len(stamps) == 1 else ''
+    received = mail_imap._date(date[1:-1]) if date else ''
+    record(tr('收件时间', 'Received time'), received, detail=received)
+    groups = re.findall(rb'FLAGS \(([^()]*)\)', meta, re.I)
+    record(tr('邮件标记', 'Message flags'), len(groups) == 1)
+    flags = ' '.join(flag.decode() for flag in (groups[0].split() if groups else [])
+                     if flag.lower() in (b'\\seen', b'\\answered', b'\\flagged', b'\\draft')
+                     or re.fullmatch(rb'[a-zA-Z0-9$._+-]{1,100}', flag))
+    check()
+    valid = False
+    try:
+        result.update(_fields(raw or headers or b'', received, size))
+        msg = mail_content.parse(raw)
+        plain, rich, files = mail_content.parts(msg)
+        text = mail_content.body_text(plain or rich)
+        if not plain and rich:
+            text = BeautifulSoup(text[:500000], 'html.parser').get_text('\n', strip=True)
+        result['text'] = text.replace('\x00', '')[:4000]
+        result['attachments'] = [dict(name=info['name'], size=len(data)) for info, data, _ in files]
+        for part in msg.walk():
+            if not part.is_multipart():
+                part.get_payload(decode=True)
+            if part.defects:
+                break
+        else:
+            valid = True
+    except (Problem, ValueError, TypeError, LookupError, RecursionError, AttributeError):
+        pass
+    record(tr('MIME 与附件', 'MIME and attachments'), valid, sum(item['size'] for item in result['attachments']))
+    result['compatible'] = length >= size and all(item['ok'] for item in checks)
+    record(tr('声明大小 RFC822.SIZE', 'Reported RFC822.SIZE'), length == size, size,
+           tr(f'声明 {size} 字节，实际 {length} 字节', f'Reported {size} bytes, read {length} bytes'))
+    if result['compatible']:
+        result['reason'] = tr('各读取方式的完整字节一致', 'All reads returned identical complete bytes')
+        return result, (raw, flags, date)
+    if 0 < length < size:
+        result['reason'] = tr('实际字节少于声明大小，可能已截断', 'Fewer bytes than reported; possible truncation')
+    return result, None
+
+
+def diagnose(im, uid, size, check=lambda: None):
+    return _verify(im, uid, size, check)[0]
+
+
+def compatible_message(im, uid, size, job, output):
+    _, verified = _verify(im, uid, size, job.check)
+    if verified is None:
+        raise ValueError('inconsistent')
+    raw, flags, date = verified
+    job.check()
+    if output.write(raw) != len(raw):
+        output.seek(0)
+        output.truncate()
+        raise OSError('short write')
+    return flags, date

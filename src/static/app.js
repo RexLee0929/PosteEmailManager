@@ -157,7 +157,7 @@ async function requestApi(path, body, signal, force) {
       if(body&&['account','boxes','sieve','status','monitor','connection/tls','sieve/batch'].includes(path))watchSync(300);
       return data;
     }
-    if(!attempt&&!signal&&r.status===403&&data.reauth===true&&state?.authenticated&&current===serial){
+    if(!attempt&&(!signal||path==='webmail/migration'&&!signal.aborted)&&r.status===403&&data.reauth===true&&state?.authenticated&&current===serial){
       state.reauthMinutes=data.reauthMinutes??state.reauthMinutes;
       if(!await reauthenticate()||current!==serial)throw new Error(tr('已取消验证，操作已停止。','Verification cancelled. Action skipped.'));
       continue;
