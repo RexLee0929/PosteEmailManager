@@ -33,10 +33,10 @@ function migrationFill(form){
   form.addEventListener('change',e=>{if(e.target.name==='mode')mode();else if(current&&!current.valid())clear();});
   form.addEventListener('click',e=>{if(e.target.closest('[data-source]')&&current&&!current.valid())clear();});
   form.addEventListener('submit',e=>{if(current?.busy||form.hidden){e.preventDefault();e.stopImmediatePropagation();}},true);
-  new MutationObserver(clear).observe(form,{attributes:true,attributeFilter:['hidden']});
+
   dialog.addEventListener('close',clear,{once:true});
   migrationFillViews.set(form,async data=>{
-    const active=()=>form.isConnected&&dialog.open&&!form.hidden&&site===pemSite.id&&fields.mode.value==='fill';
+    const active=()=>form.isConnected&&dialog.open&&site===pemSite.id&&fields.mode.value==='fill';
     if(!active()||current?.busy)return;
     clear();
     const snapshot=['source','target','provider','sourcePassword','targetPassword'].map(k=>[k,fields[k].value]);

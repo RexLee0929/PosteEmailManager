@@ -5,7 +5,10 @@ function migrationPages(form,job){
     <button type="button" aria-controls="migrationDiagnostics" aria-pressed="false">${tr('邮件诊断','Message diagnostics')}</button></div>`);
   form.insertAdjacentHTML('afterend',`<section id="migrationDiagnostics" hidden>
     <div class="md-fields">
-      <label>${tr('源邮箱类型','Source provider')}<select name="provider"><option value="163">163</option><option value="poste">Poste.io</option></select></label>
+      <div class="mf-providers"><div role="group" aria-label="${tr('源邮箱类型','Source provider')}">
+        <h3>${tr('源邮箱类型','Source provider')}</h3><input type="hidden" name="provider">
+        ${['163','poste'].map(id=>`<button type="button" data-provider="${id}">${migrationBrand(id)}</button>`).join('')}
+      </div></div>
       <label>${tr('源邮箱','Source mailbox')}<input name="source" type="email" autocomplete="off" maxlength="254" required></label>
       <label><span></span><input name="sourcePassword" type="password" autocomplete="off" maxlength="1024" required></label>
     </div><div class="md-fields">
@@ -36,21 +39,41 @@ function migrationPages(form,job){
     clear();password.value='';uids.value='';folder.replaceChildren(new Option('INBOX','INBOX'));
     password.previousElementSibling.textContent=provider.value==='163'?tr('163 客户端授权码','163 authorization code'):tr('源邮箱密码或应用密码','Source password or app password');
   }
+  const providers=panel.querySelectorAll('[data-provider]');
+  function selectProvider(id){
+    provider.value=id;
+    providers.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.provider===id)));
+    source.value='';reset();
+  }
+  const scroll=panel.closest('.dialog-scroll'),positions=[0,0];
+  let synced=-1,revision=0;
+  form.addEventListener('input',e=>{if(['source','sourcePassword'].includes(e.target.name))revision++;});
+  form.addEventListener('click',e=>{
+    const button=e.target.closest('[data-source]');
+    if(button&&button.dataset.source!==form.elements.provider.value)revision++;
+  },true);
   function show(diagnostics){
     if(diagnostics===form.hidden)return;
+    positions[Number(form.hidden)]=scroll?.scrollTop||0;
     form.hidden=diagnostics;panel.hidden=!diagnostics;
     tabs[0].setAttribute('aria-pressed',String(!diagnostics));tabs[1].setAttribute('aria-pressed',String(diagnostics));
-    provider.value=form.elements.provider.value;labelChoice(provider);source.value=job?.source||form.elements.source?.value||'';
-    reset();
-    if(diagnostics)password.value=form.elements.sourcePassword?.value||'';
-    panel.closest('.dialog-scroll')?.scrollTo(0,0);
+    if(diagnostics&&synced!==revision){
+      selectProvider(form.elements.provider.value);
+      source.value=job?.source||form.elements.source?.value||'';
+      password.value=form.elements.sourcePassword?.value||'';
+      synced=revision;positions[1]=0;
+    }
+    scroll?.scrollTo(0,positions[Number(diagnostics)]);
   }
   tabs[0].onclick=()=>show(false);tabs[1].onclick=()=>show(true);
   const observer=new MutationObserver(()=>{
     if(!dialog.open||!panel.isConnected){observer.disconnect();reset();source.value='';}
   });
   observer.observe(dialog,{attributes:true,attributeFilter:['open'],childList:true,subtree:true});
-  provider.onchange=()=>{source.value='';reset();};source.oninput=reset;
+  providers.forEach(button=>button.onclick=()=>{
+    if(button.dataset.provider!==provider.value)selectProvider(button.dataset.provider);
+  });
+  source.oninput=reset;
   password.oninput=()=>{clear();folder.replaceChildren(new Option('INBOX','INBOX'));};
   folder.onchange=uids.oninput=clear;cancel.onclick=stop;
 
@@ -90,7 +113,7 @@ function migrationPages(form,job){
       status.textContent=tr('请输入 1 至 20 个有效 UID，以逗号或空格分隔。','Enter 1–20 valid UIDs separated by commas or spaces.');uids.focus();return;
     }
     controller=new AbortController();const {signal}=controller;
-    const active=()=>!signal.aborted&&panel.isConnected&&!panel.hidden&&dialog.open&&site===pemSite.id;
+    const active=()=>!signal.aborted&&panel.isConnected&&dialog.open&&site===pemSite.id;
     const request=extra=>api(migrationPath,{action,source:source.value.trim(),provider:provider.value,sourcePassword:password.value,...extra},signal);
     busy(true);status.textContent=tr('正在读取…','Loading…');
     try{
