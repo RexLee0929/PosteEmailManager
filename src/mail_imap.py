@@ -64,7 +64,7 @@ def _caps(im):
 
 
 def validate_folder(folder):
-    _require(isinstance(folder, str) and folder in _FOLDERS)
+    _require(isinstance(folder, str) and (folder in _FOLDERS or re.fullmatch(r'custom-[a-f0-9]{64}', folder)))
 
 
 def _quote(name):
@@ -85,9 +85,16 @@ def _decode_name(name, utf8):
     return re.sub(r'&([A-Za-z0-9+,]*)-', shift, name.decode('ascii'))
 
 
+class Mailboxes(dict):
+    def __init__(self):
+        super().__init__(inbox=b'INBOX')
+        self.labels = {}
+
+
 @_guard
-def mailboxes(im, statuses=None):
-    found = {'inbox': b'INBOX'}
+def mailboxes(im, statuses=None, *, custom=True):
+    found = Mailboxes()
+    selectable = {}
     aliases = {}
     prefix = b''
     listing = None
@@ -128,14 +135,20 @@ def mailboxes(im, statuses=None):
             name = re.sub(rb'\\(.)', rb'\1', name[1:-1])
         if not name or name.upper() == b'INBOX':
             continue
-        sep = delimiter[1:-1] if delimiter.startswith(b'"') else b''
+        sep = re.sub(rb'\\(.)', rb'\1', delimiter[1:-1]) if delimiter.startswith(b'"') else b''
+        selectable[name] = sep
         if sep and name.upper().startswith(b'INBOX' + sep):
             prefix = name[:5 + len(sep)]
         special = next((key for key in _FOLDERS if key != 'inbox' and b'\\' + key.encode() in flags), None)
         if special:
             found.setdefault(special, name)
+    if prefix and not all(name.startswith(prefix) for name in selectable):
+        prefix = b''
+    assigned = set(found.values())
+    for name, sep in selectable.items():
+        if name in assigned:
             continue
-        leaf = name[len(prefix):] if prefix and name.startswith(prefix) else name
+        leaf = name[len(prefix):]
         if sep and sep in leaf:
             continue
         try:
@@ -147,12 +160,26 @@ def mailboxes(im, statuses=None):
             if alias.casefold() in aliases:
                 found.setdefault(key, aliases[alias.casefold()])
                 break
+    if custom:
+        assigned = set(found.values())
+        for name, sep in selectable.items():
+            if name in assigned:
+                continue
+            key = 'custom-' + hashlib.sha256(name).hexdigest()
+            found[key] = name
+            parts = name.split(sep) if sep else [name]
+            try:
+                found.labels[key] = ' / '.join(_decode_name(part, im.utf8_enabled) for part in parts)
+            except ValueError:
+                found.labels[key] = name.decode('utf-8', 'replace')
     return found, prefix
 
 
 def _target(im, folder, boxes, prefix):
     if folder in boxes:
         return _quote(boxes[folder])
+    if folder not in _FOLDERS:
+        _stale()
     name = _quote(prefix + _FOLDERS[folder][1].encode())
     result = im.create(name)
     if result[0] != 'OK':
@@ -183,7 +210,9 @@ def folders(im: imaplib.IMAP4_SSL, boxes=None, statuses=None) -> list[dict]:
     if boxes is None:
         boxes, _ = mailboxes(im, statuses)
     result = []
-    for key, names in _FOLDERS.items():
+    labels = {key: tr(names[0], names[1] if key != 'inbox' else 'Inbox') for key, names in _FOLDERS.items()}
+    labels.update(sorted(boxes.labels.items(), key=lambda item: item[1].casefold()))
+    for key, label in labels.items():
         total = unread = 0
         counts = {}
         if key in boxes:
@@ -197,7 +226,7 @@ def folders(im: imaplib.IMAP4_SSL, boxes=None, statuses=None) -> list[dict]:
             if not {b'MESSAGES', b'UNSEEN', b'UIDVALIDITY', b'UIDNEXT'} <= counts.keys():
                 raise ValueError('STATUS')
             total, unread = int(counts[b'MESSAGES']), int(counts[b'UNSEEN'])
-        result.append(dict(id=key, name=tr(names[0], names[1] if key != 'inbox' else 'Inbox'),
+        result.append(dict(id=key, name=label,
                            unread=unread, total=total, validity=counts.get(b'UIDVALIDITY', b'').decode(),
                            uidNext=int(counts.get(b'UIDNEXT', 0))))
     return result

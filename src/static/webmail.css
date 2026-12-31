@@ -57,7 +57,13 @@ a.wm-brand{color:inherit;text-decoration:none}a.wm-brand:hover small{text-decora
 #wmTools,#wmAccount{border-top:1px solid var(--line);padding-top:1rem}
 #wmRail :is(nav,#wmTools,#wmOptions) button{justify-content:flex-start;gap:.8rem;min-height:2.65rem;color:#385954;font-weight:500}
 #wmRail :is(#wmFolders,#wmOptions) [aria-current=true]{background:#d9eee6;color:#056452;font-weight:700}
+#wmFolders{grid-template-columns:minmax(0,1fr)}
+#wmFolders .wm-folder-heading{border-top:1px solid var(--line);margin-top:.6rem;padding:.9rem .7rem .35rem;font-size:.77rem;font-weight:600;color:var(--muted)}
+#wmFolders button span,#wmChoices button,#wmContext button{min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:left}
+#wmFolders button span{line-height:1.4}
 #wmFolders small{margin-left:auto;font-size:.76rem;font-weight:700;color:var(--green)}
+#wmTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#wmTotal{flex:none}
 #wmRail footer{margin-top:auto;padding-top:1.5rem}
 #wmOptions{display:grid;gap:.2rem}
 #wmAccount{display:flex;justify-content:space-between;align-items:center;gap:.4rem}

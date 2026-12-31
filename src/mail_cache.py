@@ -52,6 +52,9 @@ class MailCache:
         with _guard:
             if generation != self.generation:
                 return
+            for missing in self.status.keys() - {row['id'] for row in folders}:
+                self.invalidate(missing)
+                self.membership.pop(missing, None)
             for row in folders:
                 folder = row['id']
                 current = tuple(row[k] for k in ('validity', 'uidNext', 'total', 'unread'))

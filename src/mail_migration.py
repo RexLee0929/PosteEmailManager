@@ -134,8 +134,8 @@ def require_empty(job, dst, name=None):
 
 def folder_plan(src, dst, existing):
     folders = folder_list(src)
-    source, root = mail_imap.mailboxes(src)
-    target, prefix = mail_imap.mailboxes(dst)
+    source, root = mail_imap.mailboxes(src, custom=False)
+    target, prefix = mail_imap.mailboxes(dst, custom=False)
     special = {name: target.get(key, prefix + mail_imap._FOLDERS[key][1].encode()) for key, name in source.items()}
     separator = existing[b'INBOX']
     used = set(special.values())

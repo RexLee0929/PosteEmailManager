@@ -8,6 +8,8 @@
     inbox:[tr('收件箱','Inbox'),'boxes'],drafts:[tr('草稿箱','Drafts'),'audit'],sent:[tr('已发邮件','Sent'),'plane'],
     junk:[tr('垃圾邮件','Junk'),'info'],trash:[tr('已删除邮件','Trash'),'trash'],archive:[tr('归档邮件','Archive'),'archive']
   };
+  const standardFolders=Object.keys(folders);
+  let customFolders=[];
   const actions = {
     read:[tr('标为已读','Mark as read'),'eye'],unread:[tr('标为未读','Mark as unread'),'eye-off'],
     flag:[tr('添加标记','Flag'),'flag'],unflag:[tr('取消标记','Unflag'),'close'],
@@ -218,7 +220,34 @@
   }
   const folderStats=new Map();
   let countTimer, snapshot, checking=false, lastCheck=0;
-  function applyCounts(items){
+  function renderFolders(){
+    const button=id=>{
+      const [text,symbol]=folders[id];
+      return `<button data-folder="${esc(id)}">${icon(symbol)}<span dir="auto">${esc(text)}</span><small></small></button>`;
+    };
+    const heading=customFolders.length?`<div class="wm-folder-heading">${tr('我的文件夹','My folders')}</div>`:'';
+    el('Folders').innerHTML=standardFolders.map(button).join('')+heading+customFolders.map(button).join('');
+  }
+  function syncFolders(items){
+    const custom=items.filter(item=>/^custom-[a-f0-9]{64}$/.test(item.id));
+    if(custom.length===customFolders.length && custom.every(({id,name},i)=>customFolders[i]===id && folders[id][0]===name)) return false;
+    const ids=new Set(custom.map(item=>item.id));
+    for(const id of customFolders){
+      delete folders[id];
+      if(!ids.has(id)){dropFolder(id,true);folderStats.delete(id);}
+    }
+    customFolders=[...ids];
+    for(const {id,name} of custom) folders[id]=[name,'folder'];
+    const removed=!Object.hasOwn(folders,folder);
+    if(removed){
+      navigation++;folder='inbox';el('Query').value=query='';
+      el('SearchField').value=searchField='all';labelChoice(el('SearchField'));
+    }
+    renderFolders();title();
+    return removed;
+  }
+  function applyCounts(items,complete=false){
+    const removed=complete && syncFolders(items);
     for(const item of items){
       if(!Object.hasOwn(folders,item.id)) continue;
       const old=folderStats.get(item.id);
@@ -233,6 +262,7 @@
       badge.parentElement.title=`${folders[item.id][0]} · ${item.unread} ${tr('未读','unread')} / ${item.total}`;
       if(folder===item.id){if(!query) el('Total').textContent=item.total;snapshot=item;}
     }
+    return removed;
   }
   async function counts(background=false){
     clearTimeout(countTimer);
@@ -254,7 +284,7 @@
       }
       const data=await api(background?'folders?background=1':'folders',{refresh:background,folder,validity,uids});
       if(id!==countsRequest) return;
-      applyCounts(data.folders);
+      if(applyCounts(data.folders,true)) return refresh();
       if(data.flags && !busy){
         for(const uid of uids){
           const row=rows.get(uid),flags=data.flags[uid];
@@ -389,7 +419,8 @@
       if(epoch!==cacheEpoch) return refresh(false,true);
       if(start && data.validity!==validity) return refresh();
       if(!start && id===countsRequest){
-        if(data.folders) applyCounts(data.folders);else counts(background);
+        if(!data.folders) counts(background);
+        else if(applyCounts(data.folders,true)) return refresh();
       }
       renderPage(data,start);
     }catch(error){
@@ -697,7 +728,7 @@
       });
     }
     el('Compose').innerHTML=icon('edit')+composeLabel;el('Compose').onclick=run(()=>WM.compose());
-    el('Folders').innerHTML=Object.entries(folders).map(([id,[text,symbol]])=>`<button data-folder="${id}">${icon(symbol)}${text}<small></small></button>`).join('');
+    renderFolders();
     el('Folders').onclick=run(async event=>{
       const button=event.target.closest('button');if(!button) return;
       if(!await switchPage()) return;
