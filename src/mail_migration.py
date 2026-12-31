@@ -5,6 +5,7 @@ import re
 import secrets
 import ssl
 import tempfile
+import time
 from contextlib import contextmanager, suppress
 from threading import RLock, Thread
 from urllib.parse import quote
@@ -14,6 +15,7 @@ from flask import g, request
 import mail_access
 import mail_imap
 import migration_checkpoint as checkpoint
+import migration_compare
 import migration_diagnostics as diagnostics
 import sites
 import webmail
@@ -25,6 +27,7 @@ from store import Session, log, value
 
 
 _jobs = {}
+_previews = {}
 _guard = RLock()
 _chunk = 4 * 1024 * 1024
 
@@ -364,14 +367,17 @@ def copy_folder(job, src, dst, index, existing):
     job.update(phase='copy', folder=row['name'])
     name, dest = bytes.fromhex(folder['name']), bytes.fromhex(folder['dest'])
     count, validity = mail_imap._select(src, name)
-    if validity != folder['validity'] or count < row['total']:
+    scanned = folder.get('sourceCount', row['total'])
+    if validity != folder['validity'] or count < scanned:
         raise checkpoint.Changed('sourceChanged')
-    folder['skipped'] = count - row['total']
-    messages = message_sizes(src, row['total'], job)
+    folder['skipped'] = count - scanned
+    messages = message_sizes(src, scanned, job)
     ids = sorted(messages, key=int)
     fingerprint = hashlib.sha256(','.join(ids).encode()).hexdigest()
     if folder.setdefault('fingerprint', fingerprint) != fingerprint:
         raise checkpoint.Changed('sourceChanged')
+    if 'missing' in folder:
+        ids = folder['missing']
     target = mail_imap._quote(dest)
     ready = False
     for uid in ids:
@@ -393,7 +399,7 @@ def copy_folder(job, src, dst, index, existing):
                 continue
             job.check()
             if not ready:
-                if not job.data['copied']:
+                if not job.data['copied'] and not job.data.get('smart'):
                     existing = require_empty(job, dst)
                     job.update(phase='copy', folder=row['name'])
                 if dest not in existing:
@@ -401,7 +407,7 @@ def copy_folder(job, src, dst, index, existing):
                     mail_imap._ok(dst.subscribe(target))
                     existing[dest] = b''
                 before, epoch = mail_imap._select(dst, dest)
-                if before != row['copied'] or before and epoch != folder['targetValidity']:
+                if before != folder.get('baseline', 0) + row['copied'] or before and epoch != folder['targetValidity']:
                     raise checkpoint.Changed('destination')
                 folder['targetValidity'] = epoch
                 ready = True
@@ -436,6 +442,15 @@ def run(app, job, config, source_password, target_password):
                 if b'UIDPLUS' not in b' '.join(mail_imap._ok(dst.capability())).upper().split():
                     raise checkpoint.Changed('uidplus')
                 planned = bool(job.folders) and d['finished'] == d['folders']
+                if job.mode == 'compare':
+                    existing = folder_list(dst)
+                    job.update(phase='source')
+                    with source(d['source'], source_password) as src:
+                        job.update(phase='folders')
+                        plan = list(folder_plan(src, dst, existing))
+                        migration_compare.build_plan(job, src, dst, plan, existing)
+                    state = 'ready'
+                    return
                 if planned:
                     job.update(phase='verify')
                     existing = folder_list(dst)
@@ -480,10 +495,20 @@ def run(app, job, config, source_password, target_password):
                     if not sites.active[job.site]:
                         del sites.active[job.site]
                     job.update(state=state, stopping=False)
-                    try:
-                        checkpoint.save(job)
-                    except OSError:
-                        job.issue('storage')
+                    if job.mode == 'compare':
+                        job.expires = time.monotonic() + 900
+                    else:
+                        try:
+                            checkpoint.save(job)
+                        except OSError:
+                            job.issue('storage')
+
+
+def preview(key, token):
+    job = _previews.get(key)
+    if not job or job.data['id'] != token or job.expires < time.monotonic():
+        raise Problem(tr('预览已过期，请重新比对。', 'Preview expired. Compare again.'), 409)
+    return job
 
 
 def current(key):
@@ -520,12 +545,12 @@ def register(app, poste, field, fresh, lock):
         key = g.site, server, g.owner
         if request.method == 'GET':
             with _guard:
-                job = current(key)
+                job = preview(key, request.args['comparison']) if 'comparison' in request.args else current(key)
                 return dict(job=job.snapshot() if job else None)
         action = field('action')
-        if action == 'cancel':
+        if action in ('cancel', 'cancelCompare'):
             with _guard:
-                job = _jobs.get(key)
+                job = preview(key, field('id')) if action == 'cancelCompare' else _jobs.get(key)
                 if not job or job.data['id'] != field('id'):
                     raise Problem(tr('任务已变更，请刷新。', 'The job changed. Refresh to continue.'), 409)
                 if job.data['state'] == 'running':
@@ -549,7 +574,7 @@ def register(app, poste, field, fresh, lock):
                         raise Problem(tr('未找到该失败邮件。', 'Failed message not found.'), 404)
         else:
             provider = field('provider')
-            if action not in ('start', 'source', 'target', 'lookup', 'diagnose') or provider not in ('163', 'poste'):
+            if action not in ('start', 'compare', 'fill', 'source', 'target', 'lookup', 'diagnose') or provider not in ('163', 'poste'):
                 raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
             source = address(field('source')) if action != 'target' else ''
             target = address(field('target')) if action not in ('source', 'lookup', 'diagnose') else ''
@@ -572,18 +597,30 @@ def register(app, poste, field, fresh, lock):
                 raise Problem(tr('请选择当前邮局可用的收信邮箱。', 'Choose an active mailbox on this server.'), 403)
         if action == 'source' and provider == '163':
             return probe(source, src_pwd, True)
+        launch = action in ('start', 'compare', 'fill') or recover
         with lock:
-            if action == 'start' or recover:
+            webmail.connection_settings()
+            if launch:
                 with _guard:
+                    for old, task in list(_previews.items()):
+                        if task.expires < time.monotonic():
+                            del _previews[old]
                     if recover and (_jobs.get(key) is not job or job.data['id'] != field('id')):
                         raise Problem(tr('迁移任务已变更。', 'Migration changed.'), 409)
-                    running = [task for task in _jobs.values() if task.data['state'] == 'running']
+                    running = [task for pool in (_jobs, _previews) for task in pool.values() if task.data['state'] == 'running']
                     if len(running) >= 3 or any(task.site == g.site for task in running):
                         raise Problem(tr('已有迁移任务运行中，请稍后重试。', 'A migration is running. Try again later.'), 409)
-            webmail.connection_settings()
+                    if recover and job.data.get('smart') and job.trust != g.trust:
+                        raise Problem(tr('邮局连接已变更，请重新比对。', 'Connection changed. Compare again.'), 409)
+                    if action == 'fill':
+                        job = preview(key, field('id'))
+                        d = job.data
+                        if (d['state'] != 'ready' or not d['total'] or job.trust != g.trust or
+                                (d['provider'], d['source'], d['target']) != (provider, source, target)):
+                            raise Problem(tr('预览与当前邮箱不匹配，请重新比对。', 'Mailbox or preview changed. Compare again.'), 409)
             if target and not dst_pwd:
                 dst_pwd = mail_access.credential(client, target, create=True)
-            if action == 'start' or recover:
+            if launch:
                 return start_job(app, key, job or Job(provider, source, target), action,
                                  error['token'] if error else None, src_pwd, dst_pwd)
         if action in ('lookup', 'diagnose'):
@@ -622,12 +659,23 @@ def start_job(app, key, job, action, token, *passwords):
         job.update(id=secrets.token_hex(16), state='running', phase='target', folder='', stopping=False,
                    errors=errors, failed=len(errors))
         job.audit(action)
-        checkpoint.save(job)
+        if action == 'compare':
+            job.expires, job.trust = float('inf'), g.trust
+        else:
+            job.data.pop('review', None)
+            _previews.pop(key, None)
+            try:
+                checkpoint.save(job)
+            except OSError:
+                job.update(state='failed')
+                raise Problem(tr('无法保存迁移检查点。', 'Cannot save migration checkpoint.'), 503) from None
         sites.active[g.site] += 1
         try:
             Thread(target=run, args=(app, job, config, *passwords), daemon=True, name='pem-migration').start()
         except RuntimeError:
             sites.active[g.site] -= 1
+            job.update(state='failed')
             raise
-        _jobs[key] = job
+        pool = _previews if action == 'compare' else _jobs
+        pool[key] = job
         return dict(job=job.snapshot())

@@ -22,7 +22,7 @@ def path(key):
 
 def save(job):
     key = job.site, job.server, job.owner
-    payload = dict(key=key, data=job.data, folders=job.folders, inflight=job.inflight)
+    payload = dict(key=key, data=job.data, folders=job.folders, inflight=job.inflight, trust=getattr(job, 'trust', None))
     sealed = cipher.encrypt(json.dumps(payload, ensure_ascii=True, separators=(',', ':')).encode())
     with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as out:
         tmp = Path(out.name)
@@ -47,7 +47,7 @@ def restore(key, factory):
     d = record['data']
     job = factory(d['provider'], d['source'], d['target'])
     job.server, job.folders, job.inflight = key[1], record['folders'], record['inflight']
-    job.data = d
+    job.data, job.trust = d, record.get('trust')
     if d['state'] == 'running':
         job.update(state='cancelled', stopping=False)
         job.issue('interrupted')
@@ -76,7 +76,7 @@ def file_hash(file):
 
 def reconcile(job, dst, existing, read_message, chunk):
     folders = {bytes.fromhex(f['dest']): (i, f) for i, f in enumerate(job.folders)}
-    if any(bytes.fromhex(f['dest']) not in existing and row['copied']
+    if any(bytes.fromhex(f['dest']) not in existing and (row['copied'] or f.get('baseline'))
            for f, row in zip(job.folders, job.data['items'])):
         raise Changed('destination')
     for name in existing:
@@ -88,7 +88,7 @@ def reconcile(job, dst, existing, read_message, chunk):
             continue
         i, f = folders[name]
         row = job.data['items'][i]
-        n = row['copied']
+        n = f.get('baseline', 0) + row['copied']
         pending = job.inflight if job.inflight and job.inflight['index'] == i else None
         if n and f['targetValidity'] != validity or count not in (n, n + int(bool(pending))):
             raise Changed('destination')

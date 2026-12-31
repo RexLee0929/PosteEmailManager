@@ -44,13 +44,14 @@ function migrationForm(target='',job=null){
     form.querySelector('[data-source]').setAttribute('aria-pressed','true');
     migrationProgress(form,job);return;
   }
+  migrationFill(form);
   const active=()=>form.isConnected&&dialog.open&&site===pemSite.id;
   function reset(id){
     const area=$('#'+id+'Counts');
     area.querySelector('b').textContent='—';area.querySelector('.mf-result').textContent='';
     area.querySelector('.mf-items').replaceChildren();delete area.dataset.error;
     form.dataset.phase=form.querySelector('[data-error=true]')?'failed':'ready';
-    form.querySelector('.mf-bridge span').textContent=start;dialog.querySelector('.feedback').textContent='';
+    form.querySelector('.mf-bridge span').textContent=form.dataset.mode==='fill'?tr('预览补全','Preview fill'):start;dialog.querySelector('.feedback').textContent='';
   }
   for(const id of migrationSides){
     const email=fields[id],password=fields[id+'Password'];
@@ -82,12 +83,12 @@ function migrationForm(target='',job=null){
       const source=id==='source',empty=data.items.filter(row=>row.total===0).length;
       const note=!data.complete?tr('部分目录无法读取，请核对权限。','Some folders are unreadable. Check permissions.'):source?
         tr(`${data.items.length} 个目录，跳过 ${empty} 个空目录。`,`${data.items.length} folders, skipping ${empty} empty.`):
-        data.total?tr('邮箱非空，无法迁入。','Not empty. Transfer blocked.'):tr('邮箱为空，可以迁入。','Empty and ready.');
+        data.total?(form.dataset.mode==='fill'?tr('可预览补全，已有邮件将保留。','Ready to compare. Existing mail will be kept.'):tr('邮箱非空，请使用智能补全。','Not empty. Use smart fill.')):tr('邮箱为空，可以迁入。','Empty and ready.');
       result.textContent=tr('登录成功 · ','Signed in · ')+note;
       area.querySelector('b').textContent=data.complete?data.total:'≥ '+data.total;
       data.items.sort((a,b)=>(b.total??Infinity)-(a.total??Infinity));
       migrationItems(area,data.items.map(row=>[row.name,row.total??tr('无法读取','Unreadable')]));
-      if(!data.complete||(!source&&data.total))area.dataset.error='true';
+      if(!data.complete||(!source&&data.total&&form.dataset.mode!=='fill'))area.dataset.error='true';
     }catch(e){if(active()){area.dataset.error='true';result.textContent=errorText(e);}}
     finally{
       locked.forEach(el=>el.disabled=false);
@@ -154,6 +155,7 @@ async function startMigration(form,data){
   try{
     if(source===target)throw new Error(tr('源邮箱和目标邮箱必须不同。','Choose different mailboxes.'));
     if(data.provider==='163'&&!source.endsWith('@163.com'))throw new Error(tr('请输入 @163.com 邮箱。','Enter an @163.com email.'));
+    if(form.dataset.mode==='fill')return await previewFill(form,{...data,source,target});
     const {job:previous}=await api(migrationPath);
     if(previous?.recoverable&&!await ask(tr('开始新迁移将替换上一次任务的恢复记录。请先导出失败清单，确认继续？','Starting a new transfer replaces the previous checkpoint. Export its failure list first. Continue?')))return;
     if(!form.isConnected||!dialog.open||site!==pemSite.id)return;
@@ -200,13 +202,14 @@ function migrationProgress(form,job){
     arrow.title=caption;arrow.setAttribute('aria-label',caption);arrow.nextElementSibling.textContent=caption;
     for(const id of migrationSides){
       const source=id==='source',counts=$('#'+id+'Counts');
-      counts.querySelector('b').textContent=known?(source?d.total-d.copied:d.copied):'—';
-      migrationItems(counts,d.items.map(row=>source?[row.name,row.total-row.copied]:[row.target,row.copied]));
+      counts.querySelector('b').textContent=known?(source?d.total-d.copied:(d.baseline||0)+d.copied):'—';
+      migrationItems(counts,d.items.filter(row=>!source||row.total).map(row=>source?[row.name,row.total-row.copied]:[row.target,(row.baseline||0)+row.copied]));
     }
     area.querySelector('[role=status]').textContent=label+(running&&d.folder?' · '+d.folder:'');
     if(known){bar.max=d.total||1;bar.value=d.copied||(!d.total&&d.state==='done'?1:0);}
     area.querySelector('small').textContent=(known?tr(`已复制 ${d.copied} / ${d.total} 封`,`Copied ${d.copied} / ${d.total}`):tr(`已检查 ${d.finished} / ${d.folders} 个目录`,`Scanned ${d.finished} / ${d.folders} folders`))+tr(` · 跳过 ${d.empty} 个空目录 · ${d.failed} 个错误`,` · ${d.empty} empty folders skipped · ${d.failed} errors`)+(running?tr('。关闭窗口后任务继续。','. Continues after closing.'):d.copied&&d.state!=='done'?tr('。已写入的邮件会保留，重新迁移仍需空邮箱。','. Copied messages are kept. A new transfer requires an empty target.'):'');
     if(!running&&known)area.querySelector('small').textContent=tr(`共 ${d.total+d.skipped} 封 · 成功 ${d.copied} · 失败 ${d.failedMessages} · 跳过 ${d.skipped} · 待处理 ${d.pending} · 跳过 ${d.empty} 个空目录`,`Total ${d.total+d.skipped} · Copied ${d.copied} · Failed ${d.failedMessages} · Skipped ${d.skipped} · Pending ${d.pending} · ${d.empty} empty folders skipped`);
+    if(d.smart)area.querySelector('small').textContent=tr(`源邮件 ${d.sourceCount} · 已存在 ${d.matched} · 补全 ${d.copied}/${d.total} · 失败 ${d.failedMessages} · 待处理 ${d.pending} · 冲突 ${d.conflicts} · 无法核实 ${d.unreadable}`,`Source ${d.sourceCount} · Existing ${d.matched} · Added ${d.copied}/${d.total} · Failed ${d.failedMessages} · Pending ${d.pending} · Conflicts ${d.conflicts} · Unverifiable ${d.unreadable}`);
     area.querySelector('.error').innerHTML=d.errors.filter(e=>running||!e.token).map(e=>`<p>${esc(e.folder||phases[d.phase])} ${e.uid?'UID '+esc(e.uid):''} · ${esc(e.detail||reasons[e.code]||e.code)}</p>`).join('');
     if(!running)migrationRecovery(form,d);
     if(running){action.disabled=d.stopping;action.onclick=()=>{action.disabled=true;refresh('cancel');};timer=setTimeout(refresh,650);}

@@ -1,0 +1,18 @@
+#migration .fill-modes,.fill-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+#migration .fill-modes label{display:flex;align-items:center;gap:.5rem;cursor:pointer;padding:.55rem .8rem;border:1px solid var(--line);border-radius:.6rem}
+#migration .fill-modes input{appearance:none;display:block;position:static;opacity:1;width:1rem;height:1rem;min-height:0;padding:0;margin:0;border:1px solid currentColor;border-radius:50%;background:var(--paper);cursor:pointer}
+#migration .fill-modes input:checked{border:.3rem solid var(--green)}
+#migration .fill-modes label:has(:checked),#migration .fill-row button[aria-pressed=true]{color:var(--green);border-color:var(--green);background:var(--paper)}
+#migration .mf-arrow[aria-disabled=true]{opacity:.55;cursor:wait}
+#migration .mf-footer [hidden],.fill-view:empty{display:none}
+.fill-note{color:#915210;line-height:1.6}
+.fill-view{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;margin-top:.5rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.fill-row span{flex:1;min-width:0}
+.fill-nav{text-align:center}
+.fill-list{max-height:16rem;margin:.25rem;padding-right:.5rem;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#86aba2 transparent}
+.fill-list>div{padding:.55rem 0;border-top:1px solid var(--line)}
+.fill-list small{display:block;margin-top:.2rem}
+@media(max-width:540px){
+  #migration .fill-modes label,#migration .fill-row:not(.fill-nav) button{flex:1 1 auto;justify-content:center}
+  #migration .fill-row button{padding:.45rem .6rem;font-size:.82rem}
+}
