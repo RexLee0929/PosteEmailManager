@@ -383,6 +383,7 @@ async function start() {
     const data=await api('state');
     if(current!==serial||!pemSite.bind(data))return;
     state=data;
+    applyTableAlignment();
     document.body.dataset.role=state.role||'';
     document.title=state.title||tr('PosteEmailManager · 邮局管理','PosteEmailManager · Mail administration');
     if(!state.authenticated){tab='overview';return auth();}

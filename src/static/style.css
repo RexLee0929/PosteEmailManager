@@ -1,6 +1,7 @@
 :root {
   --ink:#162f2e; --muted:#526e6a; --green:#087863; --deep:#103733;
   --line:#dce7e3; --paper:#f4f8f6; --red:#a6382b; --radius:1.05rem;
+  --table-header-align:center; --table-body-align:left;
   font:100%/1.55 'Segoe UI','Microsoft YaHei',sans-serif;
   background:var(--paper); color:var(--ink);
   -webkit-text-size-adjust:100%;
@@ -112,9 +113,18 @@ header>div:first-child{min-width:0;flex:1}
 .badge{display:inline-flex;align-items:center;gap:.38rem;border-radius:50px;padding:.25rem .66rem;font-size:.78rem;line-height:1.45;white-space:nowrap;background:#e2f7ee;color:#17674f;font-weight:600}
 .badge:before{content:'';border-radius:50%;width:.38rem;height:.38rem;background:currentColor}
 .neutral{color:#506763;background:#edf2f1}.warning{background:#fff3dc;color:#905400}.critical{background:#ffebe5;color:var(--red)}
-table{width:100%;font-size:.91rem;border-collapse:collapse;text-align:left;table-layout:fixed}
+table{width:100%;font-size:.91rem;border-collapse:collapse;table-layout:fixed}
 td,th{padding:.9rem .78rem;border-bottom:1px solid var(--line)}
-th{color:var(--muted);font-size:.84rem;font-weight:500;background:#f6f9f8}
+th{--cell-align:var(--table-header-align);color:var(--muted);font-size:.84rem;font-weight:500;background:#f6f9f8}
+td{--cell-align:var(--table-body-align)}
+:is(#app,#dialog) :is(th,td){text-align:var(--cell-align)}
+:is(#app,#dialog) :is(th,td) :is(.row,.check,button){justify-content:var(--cell-align);justify-items:var(--cell-align);text-align:inherit}
+#app .mail-list .address{max-width:100%}
+#app .mail-list .batch-effect button.link{width:100%}
+#app .system-logs td:is(:first-child,:last-child){white-space:normal}
+.activity .act-row,.log-entry>.sync-run{text-align:var(--table-body-align)}
+.activity .act-evidence .badge,#app .log-entry>button{justify-self:var(--table-body-align)}
+.log-entry>.sync-run>.between{justify-content:var(--table-body-align)}
 @media(min-width:60.01rem){.mail-list td:nth-child(2):empty:before{content:'—';color:var(--muted)}}
 .mail-list th:first-child{width:37%}.mail-list th:nth-child(3){width:6.5rem}.mail-list th:last-child{width:13.5rem}
 table button{padding:.38rem .65rem;font-size:.87rem;min-height:2.3rem}
@@ -149,8 +159,9 @@ dialog .between button{border:none;padding:.44rem;min-height:2.2rem}
   .mail-list td:first-child{font-size:1rem}.mail-list td:nth-child(2){grid-row:2;grid-column:1/-1;color:var(--muted)}
   .mail-list td:nth-child(3){grid-row:1;grid-column:2}.mail-list td:last-child{grid-column:1/-1}
   .mail-list .row button{min-height:2.8rem;flex:1}.mail-list .row button:first-child{flex:2;color:var(--green)}
-  .event-list tr{display:flex;flex-wrap:wrap;justify-content:space-between}
-  .event-list td:nth-child(-n+2){color:var(--muted);font-size:.81rem}
+  .system-logs tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .event-list tr{display:flex;flex-wrap:wrap;justify-content:var(--table-body-align)}
+  .event-list td:nth-child(-n+2){flex:auto;color:var(--muted);font-size:.81rem}
   .event-list td:nth-child(n+3){flex-basis:100%}.event-list td:nth-child(3){font-weight:600}
 }
 @media(max-width:50rem){

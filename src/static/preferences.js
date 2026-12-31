@@ -1,5 +1,18 @@
 'use strict';
 let settingsCategory='page';
+const tableAlignments=[['left',tr('靠左','Left')],['center',tr('居中','Center')],['right',tr('靠右','Right')]];
+function tableAlignmentKey(){return 'pem-table-alignment:'+state.manager;}
+function readTableAlignment(){
+  let saved;
+  try{if(state.authenticated&&state.manager)saved=JSON.parse(localStorage.getItem(tableAlignmentKey()));}catch{}
+  const valid=value=>tableAlignments.some(([id])=>id===value);
+  return {header:valid(saved?.header)?saved.header:'center',body:valid(saved?.body)?saved.body:'left'};
+}
+function applyTableAlignment(){
+  const {header,body}=readTableAlignment();
+  document.documentElement.style.setProperty('--table-header-align',header);
+  document.documentElement.style.setProperty('--table-body-align',body);
+}
 function organizeSettings(view){
   const root=view.querySelector('#settingsSource');
   const groups={page:tr('页面设置','Appearance'),security:tr('安全设置','Security'),mail:tr('邮局与网络','Servers & network'),modules:tr('功能模块','Modules'),sync:tr('同步设置','Sync'),data:tr('数据与存储','Data & storage')};
@@ -20,7 +33,14 @@ function organizeSettings(view){
     (card.querySelector('#managerPassword,#register')?credentials:policy).append(card);
   }
   security.append(policy,credentials);
-  pages.page.insertAdjacentHTML('afterbegin',`<section class="panel"><h2>${tr('列表显示','Lists')}</h2><form id="listOptions">${choose(tr('分页栏位置','Pagination position'),'position',[['top',tr('列表上方','Above')],['bottom',tr('列表下方','Below')]],pagerPosition())}${choose(tr('默认每页条数','Default page size'),'size',mailSizes.map(n=>[n,n]),String(mailPageSize()))}${hint(tr('仅保存在当前浏览器。','Saved in this browser.'))}${submit(tr('保存显示设置','Save display settings'))}</form></section>`);
+  const alignment=readTableAlignment();
+  pages.page.insertAdjacentHTML('afterbegin',`<section class="panel"><h2>${tr('列表显示','Lists')}</h2><form id="listOptions">
+    ${choose(tr('分页栏位置','Pagination position'),'position',[['top',tr('列表上方','Above')],['bottom',tr('列表下方','Below')]],pagerPosition())}
+    ${choose(tr('默认每页条数','Default page size'),'size',mailSizes.map(n=>[n,n]),String(mailPageSize()))}
+    <div class="fields">${choose(tr('表头对齐方式','Table header alignment'),'tableHeaderAlign',tableAlignments,alignment.header)}
+    ${choose(tr('表格内容对齐方式','Table body alignment'),'tableBodyAlign',tableAlignments,alignment.body)}</div>
+    ${hint(tr('仅保存在当前浏览器。表格对齐方式按管理员分别保存。','Saved in this browser. Table alignment is saved separately for each administrator.'))}
+    ${submit(tr('保存显示设置','Save display settings'))}</form></section>`);
   const zones=[['',tr(`跟随设备（${deviceZone}）`,`Device time zone (${deviceZone})`)],...zoneOptions.map(id=>[id,id.replaceAll('_',' ')])];
   pages.page.insertAdjacentHTML('beforeend',`<section class="panel"><h2>${tr('时区','Time zone')}</h2><form id="timezoneSettings"><input type="search" aria-label="${tr('搜索时区','Find a time zone')}" placeholder="${tr('搜索时区，例如 Tokyo、Hong Kong','Search time zones, e.g. Tokyo or London')}">${choose(tr('显示与统计时区','Display and reporting time zone'),'timezone',zones,zoneChoice||'')}<small role="status"></small>${hint(tr('适用于当前浏览器的管理后台和 WebMail，保存后刷新页面。','Applies to the admin dashboard and WebMail in this browser. Saving reloads this page.'))}${submit(tr('保存时区','Save time zone'))}</form></section>`);
   const clock=pages.page.querySelector('#timezoneSettings'),picker=clock.elements.timezone,search=clock.querySelector('[type=search]');
@@ -43,7 +63,11 @@ function organizeSettings(view){
   });
   const data=document.createElement('section');data.className='panel data-retention';pages.data.prepend(data);
   root.replaceChildren(tabs,...Object.values(pages));
-  handleForm(root.querySelector('#listOptions'),async d=>{localStorage.setItem('pem-pager-position',d.position);mailPageSize(d.size);notify(tr('显示设置已保存','Display settings saved'));});
+  handleForm(root.querySelector('#listOptions'),async d=>{
+    localStorage.setItem('pem-pager-position',d.position);mailPageSize(d.size);
+    localStorage.setItem(tableAlignmentKey(),JSON.stringify({header:d.tableHeaderAlign,body:d.tableBodyAlign}));
+    applyTableAlignment();notify(tr('显示设置已保存','Display settings saved'));
+  });
   function activate(key){
     settingsCategory=key;
     for(const [name,pane] of Object.entries(pages))pane.hidden=name!==key;
