@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from flask import g, request
 
+import mail_access
 import mail_imap
 import sites
 import webmail
@@ -44,7 +45,16 @@ class Job:
         self.server = g.server
         self.data = dict(id=secrets.token_hex(16), provider=provider, source=source, target=target,
                          state='running', phase='target', folder='', folders=0, finished=0,
-                         copied=0, empty=0, total=0, failed=0, errors=[], stopping=False)
+                         copied=0, empty=0, total=0, failed=0, errors=[], stopping=False, items=[])
+
+    def snapshot(self):
+        with _guard:
+            return dict(self.data, items=[row.copy() for row in self.data['items']], errors=list(self.data['errors']))
+
+    def copied(self, row):
+        with _guard:
+            row['copied'] += 1
+            self.data['copied'] += 1
 
     def update(self, **fields):
         with _guard:
@@ -114,6 +124,43 @@ def folder_list(im):
     return result
 
 
+def folder_count(im, name):
+    result = mail_imap._ok(im.select(mail_imap._quote(name), readonly=True))
+    if not result or not isinstance(result[0], bytes) or not result[0].isdigit():
+        raise ValueError('EXISTS')
+    return int(result[0])
+
+
+def probe(email, password, external):
+    connect = netease if external else local_mail
+    connected = False
+    try:
+        with connect(email, password) as im:
+            connected = True
+            items = []
+            for name in folder_list(im):
+                label = mail_imap._decode_name(name, im.utf8_enabled)
+                try:
+                    count = folder_count(im, name)
+                except (Problem, ValueError, IndexError):
+                    count = None
+                items.append(dict(name=label, total=count))
+            return dict(items=items, total=sum(row['total'] or 0 for row in items),
+                        complete=all(row['total'] is not None for row in items))
+    except ssl.SSLError:
+        raise Problem(tr('IMAP 证书校验失败，请核对主机和证书。', 'Check the IMAP certificate and host.'), 502) from None
+    except (imaplib.IMAP4.abort, OSError, EOFError):
+        raise Problem(tr('无法连接 IMAP 或连接中断，请检查网络和服务状态。', 'IMAP connection failed. Check network and service status.'), 502) from None
+    except (ValueError, IndexError, imaplib.IMAP4.error, Problem) as exc:
+        if connected:
+            raise Problem(tr('登录成功，但无法读取完整目录，请检查 IMAP 权限。', 'Signed in, but the folder list is unavailable. Check IMAP permissions.'), 502) from None
+        if external:
+            raise Problem(tr('163 登录失败，请检查邮箱地址、客户端授权码、IMAP 开关及网易安全提醒。', 'Check your 163 address, client authorization code, IMAP settings and security alerts.'), 403) from None
+        if isinstance(exc, Problem):
+            raise Problem(exc.message, 403 if exc.code == 401 else exc.code) from None
+        raise Problem(tr('Poste.io 登录失败，请核对邮箱密码和收信权限。', 'Check the mailbox password and IMAP permissions.'), 403) from None
+
+
 def require_empty(job, dst, name=None):
     job.update(phase='check', folder='')
     try:
@@ -121,10 +168,7 @@ def require_empty(job, dst, name=None):
         for folder in folders:
             job.check()
             job.update(folder=mail_imap._decode_name(folder, dst.utf8_enabled))
-            result = mail_imap._ok(dst.select(mail_imap._quote(folder), readonly=True))
-            if not result or not isinstance(result[0], bytes) or not result[0].isdigit():
-                raise ValueError('EXISTS')
-            if int(result[0]):
+            if folder_count(dst, folder):
                 raise TargetCheckFailed('nonempty')
     except (ValueError, IndexError, Problem, imaplib.IMAP4.error) as exc:
         raise TargetCheckFailed('unchecked') from exc
@@ -214,13 +258,38 @@ def append_file(im, name, flags, date, file):
         return im._simple_command('APPEND', name, f'({flags})', imaplib.Time2Internaldate(date))
 
 
-def copy_folder(job, src, dst, name, dest, exists):
-    job.update(phase='scan', folder=mail_imap._decode_name(name, False))
-    count = int(mail_imap._ok(src.select(mail_imap._quote(name), readonly=True))[0])
+def scan_plan(job, src, plan):
+    pending = []
+    for name, dest, exists in plan:
+        job.check()
+        job.update(phase='scan', folder=mail_imap._decode_name(name, src.utf8_enabled))
+        try:
+            count = folder_count(src, name)
+        except (ValueError, IndexError, Problem):
+            job.issue('folder')
+        else:
+            if count:
+                row = dict(name=job.data['folder'], target=mail_imap._decode_name(dest, False), total=count, copied=0)
+                with _guard:
+                    job.data['items'].append(row)
+                    job.data['total'] += count
+                pending.append((name, dest, exists, row))
+            else:
+                job.update(empty=job.data['empty'] + 1)
+        job.update(finished=job.data['finished'] + 1)
+    return pending
+
+
+def copy_folder(job, src, dst, name, dest, exists, row):
+    job.update(phase='copy', folder=row['name'])
+    count = folder_count(src, name)
+    if count != row['total']:
+        with _guard:
+            job.data['total'] += count - row['total']
+            row['total'] = count
     if not count:
         job.update(empty=job.data['empty'] + 1)
         return
-    job.update(total=job.data['total'] + count)
     messages = message_sizes(src, count, job)
     target = mail_imap._quote(dest)
     ready = False
@@ -248,7 +317,7 @@ def copy_folder(job, src, dst, name, dest, exists):
                         raise QuotaExceeded()
                     job.issue('append', uid)
                     continue
-                job.update(copied=job.data['copied'] + 1)
+                job.copied(row)
         except (ValueError, IndexError, Problem):
             job.issue('message', uid)
 
@@ -269,7 +338,7 @@ def run(app, job, config, source_password, target_password):
                     job.update(phase='folders')
                     plan = list(folder_plan(src, dst, existing))
                     job.update(folders=len(plan))
-                    for item in plan:
+                    for item in scan_plan(job, src, plan):
                         job.check()
                         try:
                             copy_folder(job, src, dst, *item)
@@ -277,7 +346,6 @@ def run(app, job, config, source_password, target_password):
                             return
                         except (ValueError, IndexError, Problem):
                             job.issue('folder')
-                        job.update(finished=d['finished'] + 1)
                     state = 'partial' if d['failed'] else 'done'
         except TargetCheckFailed as exc:
             job.issue(str(exc))
@@ -312,7 +380,7 @@ def register(app, poste, field, fresh, lock):
         if request.method == 'GET':
             with _guard:
                 job = _jobs.get(key)
-                return dict(job=job.data.copy() if job else None)
+                return dict(job=job.snapshot() if job else None)
         action = field('action')
         if action == 'cancel':
             with _guard:
@@ -321,36 +389,56 @@ def register(app, poste, field, fresh, lock):
                     raise Problem(tr('任务已变更，请刷新。', 'The job changed. Refresh to continue.'), 409)
                 if job.data['state'] == 'running':
                     job.update(stopping=True)
-                return dict(job=job.data.copy())
+                return dict(job=job.snapshot())
         fresh()
-        provider, source, target = field('provider'), address(field('source')), address(field('target'))
-        if action != 'start' or provider not in ('163', 'poste') or source == target:
+        provider = field('provider')
+        if action not in ('start', 'source', 'target') or provider not in ('163', 'poste'):
+            raise Problem(tr('请选择支持的迁移方式。', 'Choose a supported provider.'))
+        source = address(field('source')) if action != 'target' else ''
+        target = address(field('target')) if action != 'source' else ''
+        if source == target:
             raise Problem(tr('请选择不同的源邮箱和目标邮箱。', 'Choose distinct source and target mailboxes.'))
-        if provider == '163' and not source.endswith('@163.com'):
+        if source and provider == '163' and not source.endswith('@163.com'):
             raise Problem(tr('请填写 @163.com 邮箱。', 'Enter an @163.com mailbox.'))
-        passwords = field('sourcePassword', 1024, False), field('targetPassword', 1024, False)
-        if any(not p or '\r' in p or '\n' in p for p in passwords) or (provider == '163' and not passwords[0].isascii()):
+        src_pwd = field('sourcePassword', 1024, False)
+        dst_pwd = field('targetPassword', 1024, False)
+        if (source and (not src_pwd or (provider == '163' and not src_pwd.isascii()))) or re.search(r'[\r\n]', src_pwd + dst_pwd):
             raise Problem(tr('请检查密码或授权码。', 'Check the passwords or authorization code.'))
         webmail.check_rate('webmail.login', g.ip)
         client = poste()
-        for email in ([target, source] if provider == 'poste' else [target]):
+        for email in (source if provider == 'poste' else '', target):
+            if not email:
+                continue
             box = client.call('boxes/' + quote(email))
             if (box.get('address', '').lower() != email or box.get('disabled') or box.get('redirect_only')
                     or (box.get('super_admin') and email != g.admin)):
                 raise Problem(tr('请选择当前邮局可用的收信邮箱。', 'Choose an active mailbox on this server.'), 403)
-        with lock, sites.gate, _guard:
-            running = [task for task in _jobs.values() if task.data['state'] == 'running']
-            if len(running) >= 3 or any(task.site == g.site for task in running):
-                raise Problem(tr('已有迁移任务运行中，请稍后重试。', 'A migration is running. Try again later.'), 409)
+        if action == 'source' and provider == '163':
+            return probe(source, src_pwd, True)
+        with lock:
+            if action == 'start':
+                with _guard:
+                    running = [task for task in _jobs.values() if task.data['state'] == 'running']
+                    if len(running) >= 3 or any(task.site == g.site for task in running):
+                        raise Problem(tr('已有迁移任务运行中，请稍后重试。', 'A migration is running. Try again later.'), 409)
             webmail.connection_settings()
-            config = {k: getattr(g, k) for k in ('server', 'imap_policy', 'imap_host', 'imap_port', 'imap_security')}
-            job = Job(provider, source, target)
-            job.audit('start')
-            sites.active[g.site] += 1
-            try:
-                Thread(target=run, args=(app, job, config, *passwords), daemon=True, name='pem-migration').start()
-            except RuntimeError:
-                sites.active[g.site] -= 1
-                raise
-            _jobs[key] = job
-            return dict(job=job.data.copy())
+            if target and not dst_pwd:
+                dst_pwd = mail_access.credential(client, target, create=True)
+            if action == 'start':
+                return start_job(app, key, provider, source, target, src_pwd, dst_pwd)
+        return probe(source or target, src_pwd if source else dst_pwd, False)
+
+
+def start_job(app, key, provider, source, target, *passwords):
+    with sites.gate, _guard:
+        config = {k: getattr(g, k) for k in ('server', 'imap_policy', 'imap_host', 'imap_port', 'imap_security')}
+        job = Job(provider, source, target)
+        job.audit('start')
+        sites.active[g.site] += 1
+        try:
+            Thread(target=run, args=(app, job, config, *passwords), daemon=True, name='pem-migration').start()
+        except RuntimeError:
+            sites.active[g.site] -= 1
+            raise
+        _jobs[key] = job
+        return dict(job=job.snapshot())
